@@ -3,6 +3,7 @@ import { estaEmManutencao, normalizarNomeAmbiente } from './ambientes';
 import { dataBR, dataISO, dataLocal } from './datas';
 import { pesoPrioridade, prioridadesDoDia, type PrioridadeLimpeza } from './administrativo';
 import { formatarNomeSala } from './roomFormatter';
+import { sobreporReservas } from './sobreposicaoReservas';
 
 type Turno = 'Matutino' | 'Vespertino' | 'Noturno';
 const minutos = (hora?: string): number | null => {
@@ -25,7 +26,7 @@ export function horarioUso(inicioInformado?: string, turnoInformado?: string, fi
 
 export function usosDoDia(data: string, aulas: Aula[], agendamentos: ReservaPublica[], manutencoes: ManutencaoAmbiente[] = []): Aula[] {
   const dia = dataBR(data);
-  const aulasDoDia = aulas.filter(a => dataISO(a.data) === dataISO(data));
+  const aulasDoDia = sobreporReservas(aulas.filter(a => dataISO(a.data) === dataISO(data)));
   const usos = aulasDoDia.filter(a => a.ativa !== false && !estaEmManutencao(a.sala, dia, manutencoes));
   // Uma aula inativada também representa uma reserva já convertida; não a reativar.
   const chave = (sala: string, turno: string) => `${normalizarNomeAmbiente(sala)}|${turno}`;

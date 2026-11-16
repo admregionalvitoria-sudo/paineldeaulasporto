@@ -1,4 +1,5 @@
 import { dataLocal, dataBR } from '../utils/datas';
+import { sobreporReservas } from '../utils/sobreposicaoReservas';
 import React, { useContext, useEffect, useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { DataContext } from '../context/DataContext';
@@ -476,7 +477,7 @@ const DashboardScreen: React.FC<{ onAdminClick: () => void; onAgendamentoClick?:
         if (context && !context.loading) {
             const todayStr = dataBR(dataLocal());
 
-            const filtered = context.aulas.filter(a => {
+            const filtered = sobreporReservas(context.aulas).filter(a => {
                 const aulaData = a.data.trim();
                 const matchesDateAndShift = aulaData === todayStr && normalizeTurno(a.turno) === normalizeTurno(currentShift);
                 if (!matchesDateAndShift || a.ativa === false) return false;
