@@ -3,6 +3,94 @@ import { CalendarDays, MapPin, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useAdministrativo } from '../hooks/useAdministrativo';
 import { AGENDA_ROLES, CompromissoPorto, dataLocal } from '../utils/administrativo';
+import { organizarAgenda } from '../utils/agendaLateral';
+
+const horaLocal = () => {
+  const agora = new Date();
+  return `${String(agora.getHours()).padStart(2, '0')}:${String(agora.getMinutes()).padStart(2, '0')}`;
+};
+const dataCurta = (iso: string) => {
+  const [, mes, dia] = iso.split('-');
+  return `${dia}/${mes}`;
+};
+
+/** Agenda compacta para o canto direito da gestão: o que está acontecendo agora e o que vem a seguir. */
+export function AgendaLateral({ onVerTudo }: { onVerTudo?: () => void }) {
+  const { temPermissao } = useAuth();
+  const allowed = temPermissao(AGENDA_ROLES);
+  const agenda = useAdministrativo<CompromissoPorto>('agendaPorto', allowed);
+  const [relogio, setRelogio] = useState(() => ({ dia: dataLocal(), hora: horaLocal() }));
+  useEffect(() => {
+    const id = setInterval(() => setRelogio({ dia: dataLocal(), hora: horaLocal() }), 60000);
+    return () => clearInterval(id);
+  }, []);
+  if (!allowed) return null;
+
+  const { agora, hoje, proximos } = organizarAgenda(agenda.items, relogio.dia, relogio.hora);
+  const vazio = agora.length + hoje.length + proximos.length === 0;
+
+  const item = (evento: CompromissoPorto, mostrarData: boolean, destaque = false) => (
+    <li key={evento.id} className={`rounded-xl border p-3 ${destaque ? 'border-[#F4901E] bg-orange-50' : 'border-slate-200 bg-white'}`}>
+      <p className="text-xs font-semibold tabular-nums text-[#1D4E8C]">
+        {mostrarData && <span className="mr-1.5 text-slate-500">{dataCurta(evento.data)}</span>}
+        {evento.inicio}–{evento.fim}
+      </p>
+      <p className="mt-0.5 break-words text-sm font-bold leading-snug text-[#0F2A52]">{evento.titulo}</p>
+      {evento.local && (
+        <p className="mt-1 flex items-start gap-1 text-xs text-slate-500">
+          <MapPin size={12} className="mt-0.5 shrink-0" /><span className="break-words">{evento.local}</span>
+        </p>
+      )}
+    </li>
+  );
+
+  return (
+    <section aria-label="Agenda do Porto" className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <header className="flex items-center gap-2.5 border-b border-slate-100 px-4 py-3">
+        <span className="rounded-lg bg-[#0F2A52] p-1.5 text-white"><CalendarDays size={16} /></span>
+        <h2 className="flex-1 text-sm font-bold text-[#0F2A52]">Agenda do Porto</h2>
+        {onVerTudo && (
+          <button type="button" onClick={onVerTudo} className="rounded-md px-1.5 py-1 text-xs font-semibold text-[#1D4E8C] hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-500">
+            Ver tudo
+          </button>
+        )}
+      </header>
+
+      <div className="max-h-[calc(100vh-10rem)] space-y-4 overflow-y-auto p-3">
+        {agenda.loading ? (
+          <p role="status" className="px-1 py-4 text-sm text-slate-500">Carregando agenda…</p>
+        ) : agenda.error ? (
+          <p role="alert" className="px-1 py-4 text-sm text-red-700">{agenda.error}</p>
+        ) : vazio ? (
+          <p className="px-1 py-4 text-sm text-slate-500">Nenhum compromisso hoje nem nos próximos dias.</p>
+        ) : (
+          <>
+            {agora.length > 0 && (
+              <div>
+                <p className="mb-1.5 flex items-center gap-1.5 px-1 text-xs font-bold uppercase tracking-wide text-[#F4901E]">
+                  <span className="h-2 w-2 rounded-full bg-[#F4901E] motion-safe:animate-pulse" aria-hidden="true" /> Agora
+                </p>
+                <ul className="space-y-2">{agora.map(evento => item(evento, false, true))}</ul>
+              </div>
+            )}
+            {hoje.length > 0 && (
+              <div>
+                <p className="mb-1.5 px-1 text-xs font-bold uppercase tracking-wide text-slate-400">Ainda hoje</p>
+                <ul className="space-y-2">{hoje.map(evento => item(evento, false))}</ul>
+              </div>
+            )}
+            {proximos.length > 0 && (
+              <div>
+                <p className="mb-1.5 px-1 text-xs font-bold uppercase tracking-wide text-slate-400">Próximos</p>
+                <ul className="space-y-2">{proximos.map(evento => item(evento, true))}</ul>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
 
 export default function AgendaPorto({ inline = false }: { inline?: boolean }) {
   const { temPermissao } = useAuth();

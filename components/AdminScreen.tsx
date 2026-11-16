@@ -5,7 +5,7 @@ import useCurrentTime from '../hooks/useCurrentTime';
 import { dataLocal, dataBR, dataISO } from '../utils/datas';
 import { usosDoDia } from '../utils/limpeza';
 import { whatsappAutorizado, mascaraTelefone, normalizarTelefone } from '../utils/notificacaoAgendamento.mjs';
-import AgendaPorto from './AgendaPorto';
+import AgendaPorto, { AgendaLateral } from './AgendaPorto';
 import AlertasManagementSection from './AlertasManagementSection';
 import React, { useState, useContext, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -1282,7 +1282,8 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ aba, onAba, onNavigate }) => 
   const campo = 'mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-[#0F2A52] outline-none focus:border-[#1D4E8C] focus:bg-white';
 
   return (
-    <div className="mx-auto w-full max-w-[1600px] p-4 sm:p-8">
+    <div className="mx-auto w-full max-w-[1920px] p-4 sm:p-8 xl:flex xl:items-start xl:gap-6">
+      <div className="min-w-0 flex-1">
       <AnimatePresence>
         {editingAula && (
           <EditModal
@@ -1488,6 +1489,14 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ aba, onAba, onNavigate }) => 
           </div>
         )}
       </main>
+      </div>
+
+      {/* Agenda do Porto fixa no canto direito, em telas largas. */}
+      {adminTab !== 'agenda' && (
+        <aside className="mt-6 xl:sticky xl:top-8 xl:mt-0 xl:w-80 xl:shrink-0">
+          <AgendaLateral onVerTudo={() => onAba('agenda')} />
+        </aside>
+      )}
     </div>
   );
 };
