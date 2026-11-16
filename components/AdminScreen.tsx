@@ -11,12 +11,14 @@ import React, { useState, useContext, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAgendamentos, DataContext, ExtendedDataContextType, normalizarNomeAmbiente, calcularTurnoPorHorario } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
-import { estaEmManutencao } from '../utils/ambientes';
+import { estaEmManutencao, dataBRNumero } from '../utils/ambientes';
 import { Aula, AgendamentoSala } from '../types';
 import { formatarUnidadeCurricular, CANONICAL_UNIDADES_CURRICULARES } from '../utils/curricularUnits';
 import { formatarNomeSala, CANONICAL_SALAS } from '../utils/roomFormatter';
-import { 
-  Building, 
+import {
+  Lock,
+  LockOpen,
+  Building,
   Calendar, 
   Clock, 
   Plus, 
@@ -451,6 +453,9 @@ const AmbientesManagementSection: React.FC = () => {
 
   const salas = context?.salasCadastradas || [];
   const aulas = context?.aulas || [];
+  const manutencoes = context?.manutencoes || [];
+  const hojeBR = new Date().toLocaleDateString('pt-BR');
+  const hojeNumero = dataBRNumero(hojeBR);
 
   const handleAddAmbiente = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -494,21 +499,6 @@ const AmbientesManagementSection: React.FC = () => {
           <div className="flex gap-3"><button type="button" onClick={() => setSalaManutencao('')}>Cancelar</button><button disabled={isSaving || !motivoManutencao.trim()} className="bg-[#F4901E] text-white rounded-xl px-4 py-2">Travar ambiente</button></div>
         </form>
       </div>}
-      <div className="rounded-2xl border border-amber-200 p-4 space-y-3">
-        <h3 className="font-black text-[#0F2A52]">Manutenções ativas e programadas</h3>
-        {context?.manutencoes.filter(m => m.ativo).map(m => <div key={m.id} className="flex justify-between gap-4 text-xs"><span><strong>{formatarNomeSala(m.sala)}</strong>: {m.motivo} ({m.inicio} até {m.fim || 'indeterminado'})</span><button className="text-[#0F2A52] font-bold" onClick={async () => { try { await context.liberarAmbienteManutencao(m.id); } catch { setFeedback({ tipo: 'erro', msg: 'Falha ao liberar ambiente.' }); } }}>Liberar</button></div>)}
-      </div>
-      {/* Informações da Regra de Integridade */}
-      <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 flex items-start gap-3 text-xs text-blue-900">
-        <ShieldCheck className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
-        <div>
-          <span className="font-bold block">Regra de Não Duplicação Ativa</span>
-          <span>
-            O sistema impede o cadastro de salas com nomes iguais ou variações de maiúsculas/minúsculas. Além disso, duas turmas não podem ocupar a mesma sala no mesmo horário.
-          </span>
-        </div>
-      </div>
-
       {/* Formulário de Cadastro de Novo Ambiente */}
       <div className="bg-[#F8FAFC] border border-[#E2E8F0] p-6 rounded-2xl">
         <h3 className="text-sm font-black uppercase tracking-wider text-[#0F2A52] mb-3 flex items-center gap-2">
@@ -569,15 +559,24 @@ const AmbientesManagementSection: React.FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
           {salasFiltradas.map((sala, idx) => {
             const totalAulasNestaSala = aulas.filter(a => normalizarNomeAmbiente(a.sala) === normalizarNomeAmbiente(sala)).length;
+            const travaAtual = estaEmManutencao(sala, hojeBR, manutencoes);
+            const travaFutura = travaAtual ? undefined : manutencoes
+              .filter(m => m.ativo && normalizarNomeAmbiente(m.sala) === normalizarNomeAmbiente(sala) && dataBRNumero(m.inicio) > hojeNumero)
+              .sort((a, b) => dataBRNumero(a.inicio) - dataBRNumero(b.inicio))[0];
+            const liberar = async (id: string) => {
+              if (!(await confirmar(`Liberar ${formatarNomeSala(sala)}?`, { texto: 'O ambiente volta a aceitar aulas e reservas.', confirmar: 'Liberar ambiente' }))) return;
+              try { await context?.liberarAmbienteManutencao(id); avisar('Ambiente liberado.', 'sucesso'); }
+              catch { avisar('Falha ao liberar ambiente.', 'erro'); }
+            };
             return (
-              <div 
+              <div
                 key={idx}
-                className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-xs hover:shadow-md transition-all flex flex-col justify-between"
+                className={`p-4 rounded-2xl border shadow-xs hover:shadow-md transition-all flex flex-col justify-between ${travaAtual ? 'bg-red-50/60 border-red-300 border-l-4 border-l-red-500' : 'bg-white border-[#E2E8F0]'}`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-xl bg-[#0F2A52]/10 text-[#0F2A52] flex items-center justify-center font-black text-xs">
-                      {idx + 1}
+                    <div className={`w-8 h-8 shrink-0 rounded-xl flex items-center justify-center font-black text-xs ${travaAtual ? 'bg-red-500 text-white' : 'bg-[#0F2A52]/10 text-[#0F2A52]'}`}>
+                      {travaAtual ? <Lock className="w-4 h-4" aria-label="Trancado" /> : idx + 1}
                     </div>
                     <div>
                       <h4 className="text-xs font-black text-[#0F2A52] tracking-wide">
@@ -590,11 +589,37 @@ const AmbientesManagementSection: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="mt-3 pt-3 border-t border-[#F1F5F9] flex items-center justify-between">
-                  <span className="text-[9px] font-black uppercase text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">
-                    Ativo & Único
-                  </span>
-                  <button className="text-xs font-bold text-amber-800" onClick={() => { setSalaManutencao(sala); setMotivoManutencao(''); setFimManutencao(''); setFeedback(null); }}>Travar p/ manutenção</button>
+                {travaAtual && (
+                  <div className="mt-3 rounded-xl bg-white/80 border border-red-200 p-2.5 text-[11px] text-red-900">
+                    <p className="font-black">Trancado {travaAtual.fim ? `até ${travaAtual.fim}` : 'por tempo indeterminado'}</p>
+                    {travaAtual.motivo && <p className="mt-0.5 break-words text-red-800/80">{travaAtual.motivo}</p>}
+                  </div>
+                )}
+                {travaFutura && (
+                  <p className="mt-3 rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-[11px] font-bold text-amber-900">
+                    Trancamento programado: {travaFutura.inicio}{travaFutura.fim ? ` a ${travaFutura.fim}` : ''}
+                  </p>
+                )}
+
+                <div className="mt-3 pt-3 border-t border-[#F1F5F9] flex items-center justify-between gap-2">
+                  {travaAtual ? (
+                    <span className="flex items-center gap-1 text-[9px] font-black uppercase text-white bg-red-500 px-2 py-0.5 rounded">
+                      <Lock className="w-3 h-3" /> Trancado
+                    </span>
+                  ) : (
+                    <span className="text-[9px] font-black uppercase text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">
+                      Disponível
+                    </span>
+                  )}
+                  {travaAtual || travaFutura ? (
+                    <button className="flex items-center gap-1 text-xs font-bold text-[#0F2A52] hover:underline" onClick={() => liberar((travaAtual || travaFutura)!.id)}>
+                      <LockOpen className="w-3.5 h-3.5" /> {travaAtual ? 'Liberar' : 'Cancelar trava'}
+                    </button>
+                  ) : (
+                    <button className="flex items-center gap-1 text-xs font-bold text-amber-800 hover:underline" onClick={() => { setSalaManutencao(sala); setMotivoManutencao(''); setFimManutencao(''); setFeedback(null); }}>
+                      <Lock className="w-3.5 h-3.5" /> Travar
+                    </button>
+                  )}
                   {context?.excluirAmbiente && (
                     <button
                       onClick={async () => {
