@@ -1,3 +1,4 @@
+import { correspondeTurma } from '../utils/sobreposicaoReservas';
 import type { AdminTab } from './GestaoShell';
 import { Capacidade, pode } from '../utils/permissoes';
 import { avisar, confirmar } from './ui/Dialogos';
@@ -14,7 +15,7 @@ import { useAuth } from '../context/AuthContext';
 import { estaEmManutencao, dataBRNumero } from '../utils/ambientes';
 import { Aula, AgendamentoSala } from '../types';
 import { formatarUnidadeCurricular, CANONICAL_UNIDADES_CURRICULARES } from '../utils/curricularUnits';
-import { formatarNomeSala, CANONICAL_SALAS } from '../utils/roomFormatter';
+import { formatarNomeSala } from '../utils/roomFormatter';
 import {
   Lock,
   LockOpen,
@@ -60,13 +61,16 @@ interface AdminScreenProps {
 const EditModal: React.FC<{
   aula: Aula;
   onClose: () => void;
-  onSave: (d: Partial<Aula>) => void;
+  onSave: (d: Partial<Aula>) => Promise<void>;
 }> = ({ aula, onClose, onSave }) => {
   const [formData, setFormData] = useState<Aula>({ 
     ...aula,
     turno: aula.turno || (aula.inicio ? calcularTurnoPorHorario(aula.inicio) : 'Vespertino')
   });
   const [erro, setErro] = useState<string | null>(null);
+  const [salvando, setSalvando] = useState(false);
+  const contexto = useContext(DataContext)!;
+  const salasLivresDeTrava = contexto.salasCadastradas.filter(sala => !estaEmManutencao(sala, formData.data, contexto.manutencoes));
 
   const handleInicioChange = (novoInicio: string) => {
     const turnoDetectado = calcularTurnoPorHorario(novoInicio);
@@ -77,13 +81,21 @@ const EditModal: React.FC<{
     }));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.sala.trim() || !formData.turma.trim() || !formData.inicio.trim() || !formData.data.trim()) {
       setErro("Por favor, preencha todos os campos obrigatórios (Sala, Turma, Início, Data).");
       return;
     }
-    onSave(formData);
+    setSalvando(true);
+    try {
+      await onSave(formData);
+      onClose();
+    } catch (error) {
+      setErro(error instanceof Error ? error.message : 'Falha ao salvar a aula.');
+    } finally {
+      setSalvando(false);
+    }
   };
 
   return (
@@ -113,7 +125,7 @@ const EditModal: React.FC<{
 
         <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-[65vh] overflow-y-auto pr-1">
           <datalist id="canonical-salas-list">
-            {CANONICAL_SALAS.map((sala, i) => (
+            {salasLivresDeTrava.map((sala, i) => (
               <option key={i} value={sala} />
             ))}
           </datalist>
@@ -229,7 +241,7 @@ const EditModal: React.FC<{
               Cancelar
             </button>
             <button 
-              type="submit" 
+              type="submit" disabled={salvando}
               className="flex-1 bg-[#F4901E] text-white py-3.5 rounded-xl font-black uppercase text-xs hover:bg-[#E67E22] transition-all shadow-md"
             >
               Salvar Alterações
@@ -243,10 +255,9 @@ const EditModal: React.FC<{
 
 // Modal para Adicionar Nova Aula
 const AddModal: React.FC<{ 
-  onSave: (d: Omit<Aula, 'id'>) => void; 
+  onSave: (d: Omit<Aula, 'id'>) => Promise<void>;
   onClose: () => void;
-  salasExistentes: string[];
-}> = ({ onSave, onClose, salasExistentes }) => {
+}> = ({ onSave, onClose }) => {
   const [formData, setFormData] = useState<Omit<Aula, 'id'>>({
     data: new Date().toLocaleDateString('pt-BR'),
     sala: '',
@@ -258,6 +269,9 @@ const AddModal: React.FC<{
     turno: 'Vespertino',
   });
   const [erro, setErro] = useState<string | null>(null);
+  const [salvando, setSalvando] = useState(false);
+  const contexto = useContext(DataContext)!;
+  const salasLivresDeTrava = contexto.salasCadastradas.filter(sala => !estaEmManutencao(sala, formData.data, contexto.manutencoes));
 
   const handleInicioChange = (novoInicio: string) => {
     const turnoDetectado = calcularTurnoPorHorario(novoInicio);
@@ -268,17 +282,22 @@ const AddModal: React.FC<{
     }));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.sala.trim() || !formData.turma.trim() || !formData.inicio.trim() || !formData.data.trim()) {
       setErro("Preencha todos os campos obrigatórios.");
       return;
     }
     const finalTurno = formData.turno || (formData.inicio ? calcularTurnoPorHorario(formData.inicio) : 'Vespertino');
-    onSave({
-      ...formData,
-      turno: finalTurno
-    });
+    setSalvando(true);
+    try {
+      await onSave({ ...formData, turno: finalTurno });
+      onClose();
+    } catch (error) {
+      setErro(error instanceof Error ? error.message : 'Falha ao salvar a aula.');
+    } finally {
+      setSalvando(false);
+    }
   };
 
   return (
@@ -308,7 +327,7 @@ const AddModal: React.FC<{
 
         <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-[65vh] overflow-y-auto pr-1">
           <datalist id="salas-cadastradas-list">
-            {salasExistentes.map((sala, i) => (
+            {salasLivresDeTrava.map((sala, i) => (
               <option key={i} value={sala} />
             ))}
           </datalist>
@@ -427,7 +446,7 @@ const AddModal: React.FC<{
               Cancelar
             </button>
             <button 
-              type="submit" 
+              type="submit" disabled={salvando}
               className="flex-1 bg-[#F4901E] text-white py-3.5 rounded-xl font-black uppercase text-xs hover:bg-[#E67E22] transition-all shadow-md"
             >
               Cadastrar Aula
@@ -1245,6 +1264,7 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ aba, onAba, onNavigate }) => 
   const [searchTurma, setSearchTurma] = useState('');
   const [searchInstrutor, setSearchInstrutor] = useState('');
   const [filterShift, setFilterShift] = useState<string | null>(null);
+  const [somenteRevisao, setSomenteRevisao] = useState(false);
   const [limiteLinhas, setLimiteLinhas] = useState(100);
 
   const alertasAtivos = (context.alertas || []).filter(a => a.ativo).length;
@@ -1275,12 +1295,13 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ aba, onAba, onNavigate }) => 
     const todayIso = dataLocal();
     const turma = searchTurma.trim().toLowerCase();
     const instrutor = searchInstrutor.trim().toLowerCase();
-    const origem = adminTab === 'historico' ? (historico || []) : context.aulas;
+    const origem = adminTab === 'historico' ? (historico || []) : somenteRevisao
+      ? context.aulasEmRevisao : [...context.aulas, ...context.aulasEmRevisao];
     const lista = origem.filter(aula => {
       const passada = dataISO(aula.data) < todayIso;
       if (adminTab === 'historico' ? !passada : passada) return false;
       if (searchDate && !aula.data.includes(searchDate)) return false;
-      if (turma && !(aula.turma || '').toLowerCase().includes(turma)) return false;
+      if (turma && !correspondeTurma(aula.turma, turma)) return false;
       if (instrutor && !(aula.instrutor || '').toLowerCase().includes(instrutor)) return false;
       if (filterShift && (aula.turno || '').toLowerCase() !== filterShift.toLowerCase()) return false;
       return true;
@@ -1288,7 +1309,7 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ aba, onAba, onNavigate }) => 
     // Cronograma: a aula mais próxima primeiro. Histórico: a mais recente primeiro.
     const direcao = adminTab === 'historico' ? -1 : 1;
     return lista.sort((a, b) => direcao * (dataISO(a.data).localeCompare(dataISO(b.data)) || (a.inicio || '').localeCompare(b.inicio || '')));
-  }, [context.aulas, historico, searchDate, searchTurma, searchInstrutor, filterShift, adminTab, formattedDate]);
+  }, [context.aulas, context.aulasEmRevisao, somenteRevisao, historico, searchDate, searchTurma, searchInstrutor, filterShift, adminTab, formattedDate]);
 
   React.useEffect(() => { setLimiteLinhas(100); }, [adminTab, searchDate, searchTurma, searchInstrutor, filterShift]);
 
@@ -1314,19 +1335,16 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ aba, onAba, onNavigate }) => 
           <EditModal
             aula={editingAula}
             onClose={() => setEditingAula(null)}
-            onSave={d => {
-              void Promise.resolve(context.updateAula(editingAula.id, d))
-                .then(() => { if (adminTab === 'historico') void carregarHistorico(); })
-                .catch(() => { /* o aviso de conflito já foi mostrado */ });
-              setEditingAula(null);
+            onSave={async d => {
+              await context.updateAula(editingAula.id, d);
+              if (adminTab === 'historico') void carregarHistorico();
             }}
           />
         )}
         {addingAula && (
           <AddModal
-            salasExistentes={context.salasCadastradas}
             onClose={() => setAddingAula(false)}
-            onSave={d => { context.addAula(d); setAddingAula(false); }}
+            onSave={context.addAula}
           />
         )}
       </AnimatePresence>
@@ -1388,6 +1406,12 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ aba, onAba, onNavigate }) => 
 
             <div className="mb-5 flex flex-wrap items-center gap-2">
               {adminTab === 'aulas' && (
+                <button type="button" aria-pressed={somenteRevisao} onClick={() => setSomenteRevisao(!somenteRevisao)}
+                  className={`min-h-10 rounded-full border px-4 text-sm font-semibold ${somenteRevisao ? 'bg-amber-100 border-amber-400' : 'bg-white border-slate-200'}`}>
+                  Revisão manual ({context.aulasEmRevisao.filter(a => dataISO(a.data) >= dataLocal()).length})
+                </button>
+              )}
+              {adminTab === 'aulas' && (
                 <button type="button" aria-pressed={searchDate === hojeBR} onClick={() => setSearchDate(searchDate === hojeBR ? '' : hojeBR)}
                   className={`inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-sm font-semibold transition-colors ${searchDate === hojeBR ? 'bg-[#0F2A52] text-white' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>
                   <Calendar className="h-4 w-4" /> Hoje
@@ -1445,6 +1469,9 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ aba, onAba, onNavigate }) => 
                         </td>
                         <td className="px-4 py-3">
                           <p className="font-semibold">{salaPrincipal}</p>
+                          {adminTab === 'aulas' && (estaEmManutencao(aula.sala, aula.data, context.manutencoes)
+                            ? <span className="text-xs font-bold text-amber-800">Revisão manual · Ambiente trancado</span>
+                            : aula.conflitoImportacao && <span className="text-xs font-bold text-amber-800">Revisão manual · Conflito de ambiente</span>)}
                           {salaDetalhe.length > 0 && <p className="text-xs text-slate-500">{salaDetalhe.join(' · ')}</p>}
                         </td>
                         <td className="px-4 py-3 font-semibold">{aula.turma}</td>

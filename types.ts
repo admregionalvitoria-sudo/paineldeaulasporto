@@ -18,6 +18,8 @@ export interface Aula {
   ativa?: boolean;
   criadaEm?: any;
   modificadoManualmente?: boolean;
+  chaveOriginalCsv?: string;
+  conflitoImportacao?: boolean;
   origem?: 'manual' | 'reserva' | 'csv';
 }
 
@@ -127,6 +129,7 @@ export interface DataContextType {
   bloquearAmbienteManutencao: (sala: string, motivo: string, inicio: string, fim?: string) => Promise<void>;
   liberarAmbienteManutencao: (id: string) => Promise<void>;
   aulas: Aula[];
+  aulasEmRevisao: Aula[];
   anuncios: Anuncio[];
   agendamentos: AgendamentoSala[];
   agendamentosPublicos: ReservaPublica[];

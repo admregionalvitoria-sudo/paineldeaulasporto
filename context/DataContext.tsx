@@ -3,7 +3,7 @@ import { montarAgendamentoPublico, planejarBackfillAgendamentos } from '../utils
 import { criarAssinaturas } from '../utils/assinaturas';
 import { selecionarReenvios } from '../utils/reenviosPlanilha';
 import { AuthContext } from './AuthContext';
-import { planejarImportacaoAulas } from '../utils/importacaoAulas';
+import { identidadeLinha, planejarImportacaoAulas } from '../utils/importacaoAulas';
 import { dataLocal, dataISO, janelaDeAulas, type JanelaAulas } from '../utils/datas';
 import { validarContatoAgendamento, normalizarTelefone, whatsappAutorizado } from '../utils/notificacaoAgendamento.mjs';
 import React, { createContext, useState, useEffect, ReactNode, useMemo } from 'react';
@@ -202,6 +202,7 @@ export const DataProvider: React.FC<{ children: ReactNode; janela?: JanelaAulas 
   perfilRef.current = perfil;
   const [aulas, setAulas] = useState<Aula[]>([]);
   const [anuncios, setAnuncios] = useState<Anuncio[]>([]);
+  const [travasCarregadas, setTravasCarregadas] = useState(false);
   const [manutencoes, setManutencoes] = useState<ManutencaoAmbiente[]>([]);
   const [agendamentos, setAgendamentos] = useState<AgendamentoSala[]>([]);
   const [agendamentosPublicos, setAgendamentosPublicos] = useState<ReservaPublica[]>([]);
@@ -447,6 +448,16 @@ export const DataProvider: React.FC<{ children: ReactNode; janela?: JanelaAulas 
     return Array.from(salasMap.values()).sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true, sensitivity: 'base' }));
   }, [aulas, agendamentos, agendamentosPublicos, ambientesPersonalizados]);
 
+  const { publicadas, revisao } = useMemo(() => {
+    const publicadas: Aula[] = [];
+    const revisao: Aula[] = [];
+    for (const aula of aulas) {
+      if (aula.conflitoImportacao || estaEmManutencao(aula.sala, aula.data, manutencoes)) revisao.push(aula);
+      else publicadas.push(aula);
+    }
+    return { publicadas, revisao };
+  }, [aulas, manutencoes]);
+
   // Checagem de conflito: impede 2 turmas no mesmo ambiente no mesmo dia e turno
   const verificarConflitoAmbiente = (
     sala: string,
@@ -458,7 +469,7 @@ export const DataProvider: React.FC<{ children: ReactNode; janela?: JanelaAulas 
     const normData = data.trim();
     const normTurno = (turno || '').toLowerCase().trim();
 
-    return aulas.find(a => {
+    return publicadas.find(a => {
       if (ignorarAulaId && a.id === ignorarAulaId) return false;
       return (
         normalizarNomeAmbiente(a.sala) === normSala &&
@@ -643,6 +654,7 @@ export const DataProvider: React.FC<{ children: ReactNode; janela?: JanelaAulas 
 
     const unsubManutencoes = onSnapshot(collection(db, FIRESTORE_ROOT_COLLECTION, FIRESTORE_DATA_DOCUMENT, 'manutencoes'), snapshot => {
       setManutencoes(snapshot.docs.map(d => ({ ...d.data(), id: d.id } as ManutencaoAmbiente)));
+      setTravasCarregadas(true);
     }, () => console.warn('Falha ao carregar manutenções'));
 
     const painelClienteDocRef = doc(db, FIRESTORE_ROOT_COLLECTION, FIRESTORE_DATA_DOCUMENT, 'meta', 'painelCliente');
@@ -1023,21 +1035,10 @@ export const DataProvider: React.FC<{ children: ReactNode; janela?: JanelaAulas 
   };
 
   const persistirAulasImportadas = async (dados: Omit<Aula, 'id'>[], nomeArquivo: string) => {
-      // Desduplicação rigorosa: impede turmas duplicadas no mesmo ambiente/data/turno
-      const uniqueAulasMap = new Map<string, Omit<Aula, 'id'>>();
-      dados.forEach(aula => {
-        const normSala = normalizarNomeAmbiente(aula.sala);
-        const key = `${aula.data}|${aula.turno}|${normSala}`;
-        if (!uniqueAulasMap.has(key)) {
-          uniqueAulasMap.set(key, aula);
-        }
-      });
-      const uniqueAulas = Array.from(uniqueAulasMap.values());
-
-      if (uniqueAulas.length === 0) {
+      if (dados.length === 0) {
         throw new Error("Nenhuma aula válida ou não duplicada encontrada no arquivo.");
       }
-      if (!uniqueAulas.some(a => dataISO(a.data) >= dataLocal())) {
+      if (!dados.some(a => dataISO(a.data) >= dataLocal())) {
         throw new Error('O CSV não contém aulas de hoje em diante para importar.');
       }
 
@@ -1046,7 +1047,7 @@ export const DataProvider: React.FC<{ children: ReactNode; janela?: JanelaAulas 
 
       // A importação só mexe de hoje em diante; o histórico nem é lido.
       const currentDocs = await lerAulas({ de: dataLocal() });
-      const plano = planejarImportacaoAulas(currentDocs.docs.map(d => ({ ...d.data(), id: d.id } as Aula)), uniqueAulas, dataLocal());
+      const plano = planejarImportacaoAulas(currentDocs.docs.map(d => ({ ...d.data(), id: d.id } as Aula)), dados, dataLocal());
       const futureAulasFromCsv = plano.inserir;
       const excluirIds = new Set(plano.excluirIds);
 
@@ -1141,6 +1142,13 @@ export const DataProvider: React.FC<{ children: ReactNode; janela?: JanelaAulas 
     }
   };
 
+  const validarAmbienteDaAula = async (sala: string, data: string) => {
+    const travas = travasCarregadas ? manutencoes :
+      (await getDocs(collection(db, FIRESTORE_ROOT_COLLECTION, FIRESTORE_DATA_DOCUMENT, 'manutencoes')))
+        .docs.map(d => d.data() as ManutencaoAmbiente);
+    if (estaEmManutencao(sala, data, travas)) throw new Error('Ambiente trancado nesta data. Escolha outro ambiente.');
+  };
+
   const updateAula = async (id: string, aula: Partial<Aula>) => {
     try {
       const aulaAtual = aulas.find(a => a.id === id);
@@ -1150,6 +1158,7 @@ export const DataProvider: React.FC<{ children: ReactNode; janela?: JanelaAulas 
         ? calcularTurnoPorHorario(aula.inicio) 
         : (aula.turno || aulaAtual?.turno || 'Vespertino');
 
+      await validarAmbienteDaAula(novaSala, novaData);
       const conflito = verificarConflitoAmbiente(novaSala, novaData, novoTurno, id);
       if (conflito) {
         const msg = `Conflito no ambiente: O ambiente "${novaSala}" já possui a turma "${conflito.turma}" alocada na data ${novaData} (${novoTurno}). Não é permitido o mesmo ambiente com duas turmas no mesmo horário.`;
@@ -1158,6 +1167,10 @@ export const DataProvider: React.FC<{ children: ReactNode; janela?: JanelaAulas 
       }
 
       const sanitizedAula: Partial<Aula> & { dataIso?: string } = { ...aula, turno: novoTurno, modificadoManualmente: true };
+      sanitizedAula.conflitoImportacao = false;
+      if (aulaAtual && !aulaAtual.modificadoManualmente && aulaAtual.origem !== 'reserva') {
+        sanitizedAula.chaveOriginalCsv = aulaAtual.chaveOriginalCsv || identidadeLinha(aulaAtual);
+      }
       if (novaData) sanitizedAula.dataIso = dataISO(novaData);
       if (sanitizedAula.sala) {
         sanitizedAula.sala = formatarNomeSala(sanitizedAula.sala);
@@ -1210,6 +1223,7 @@ export const DataProvider: React.FC<{ children: ReactNode; janela?: JanelaAulas 
         ? calcularTurnoPorHorario(aulaData.inicio) 
         : (aulaData.turno || 'Vespertino');
 
+      await validarAmbienteDaAula(formattedSala, aulaData.data);
       const conflito = verificarConflitoAmbiente(formattedSala, aulaData.data, turnoCalculado);
       if (conflito) {
         const msg = `Conflito de ambiente: O ambiente "${formattedSala}" já está alocado para a turma "${conflito.turma}" na data ${aulaData.data} (${turnoCalculado}). Não é permitido o mesmo ambiente com duas turmas.`;
@@ -1636,7 +1650,7 @@ export const DataProvider: React.FC<{ children: ReactNode; janela?: JanelaAulas 
   return (
     <DataContext.Provider value={{ 
       manutencoes, bloquearAmbienteManutencao, liberarAmbienteManutencao,
-      aulas, anuncios, agendamentos, agendamentosPublicos, assinarAgendamentos, salasCadastradas, painelClienteConfig, observacoesLimpeza, alertas, loading, error, isOffline,
+      aulas: travasCarregadas ? publicadas : [], aulasEmRevisao: revisao, anuncios, agendamentos, agendamentosPublicos, assinarAgendamentos, salasCadastradas, painelClienteConfig, observacoesLimpeza, alertas, loading, error, isOffline,
       addAula, updateAulasFromCSV, updateAula, deleteAula, carregarHistoricoAulas, 
       clearAulas, clearAulasHistory, addAnuncio, deleteAnuncio, replaceAnuncio, reorderAnuncios, clearAllAnuncios,
       uploadMediaFile, uploadCSV, syncSource, updatePainelClienteConfig,

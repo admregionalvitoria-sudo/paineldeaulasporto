@@ -7,6 +7,17 @@ const semAcento = (texto: string) => (texto || '').normalize('NFD').replace(/[̀
 /** "AIB ALOG 01", "aib-alog-01" e "AIB-ALOG-01" viram a mesma turma. */
 export const chaveTurma = (turma: string) => semAcento(turma).replace(/[^A-Z0-9]/g, '');
 
+/** Busca parcial por código, aceitando variações de separador e zeros à esquerda. */
+export function correspondeTurma(turma: string, busca: string): boolean {
+  if ((turma || '').toLowerCase().includes(busca.toLowerCase())) return true;
+  const tokens = (texto: string) => (semAcento(texto).match(/[A-Z]+|[0-9]+/g) || [])
+    .map(token => token.replace(/^0+(?=\d)/, ''));
+  const codigo = tokens(turma);
+  const filtro = tokens(busca);
+  return filtro.length > 0 && codigo.some((_, inicio) =>
+    filtro.every((token, i) => token === codigo[inicio + i]));
+}
+
 /** Mesmo instrutor quando um nome contém todas as palavras do outro ("NICOLAU" e "Nicolau Tecianelli Coutinho"). */
 export function mesmoInstrutor(a: string, b: string): boolean {
   const palavras = (nome: string) => semAcento(nome).split(/[^A-Z]+/).filter(p => p.length > 1);
