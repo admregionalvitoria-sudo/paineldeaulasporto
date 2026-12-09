@@ -83,3 +83,19 @@ html {
   scroll-behavior: smooth;
 }
 
+
+.aula-em-revisao {
+  background-color: #fee2e2;
+  box-shadow: inset 4px 0 #b91c1c;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .aula-em-revisao {
+    animation: pulsar-revisao 2s ease-in-out infinite;
+  }
+
+  @keyframes pulsar-revisao {
+    0%, 100% { background-color: #fff1f2; }
+    50% { background-color: #fecaca; }
+  }
+}

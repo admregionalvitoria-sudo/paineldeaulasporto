@@ -1264,7 +1264,6 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ aba, onAba, onNavigate }) => 
   const [searchTurma, setSearchTurma] = useState('');
   const [searchInstrutor, setSearchInstrutor] = useState('');
   const [filterShift, setFilterShift] = useState<string | null>(null);
-  const [somenteRevisao, setSomenteRevisao] = useState(false);
   const [limiteLinhas, setLimiteLinhas] = useState(100);
 
   const alertasAtivos = (context.alertas || []).filter(a => a.ativo).length;
@@ -1295,8 +1294,7 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ aba, onAba, onNavigate }) => 
     const todayIso = dataLocal();
     const turma = searchTurma.trim().toLowerCase();
     const instrutor = searchInstrutor.trim().toLowerCase();
-    const origem = adminTab === 'historico' ? (historico || []) : somenteRevisao
-      ? context.aulasEmRevisao : [...context.aulas, ...context.aulasEmRevisao];
+    const origem = adminTab === 'historico' ? (historico || []) : [...context.aulas, ...context.aulasEmRevisao];
     const lista = origem.filter(aula => {
       const passada = dataISO(aula.data) < todayIso;
       if (adminTab === 'historico' ? !passada : passada) return false;
@@ -1309,7 +1307,7 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ aba, onAba, onNavigate }) => 
     // Cronograma: a aula mais próxima primeiro. Histórico: a mais recente primeiro.
     const direcao = adminTab === 'historico' ? -1 : 1;
     return lista.sort((a, b) => direcao * (dataISO(a.data).localeCompare(dataISO(b.data)) || (a.inicio || '').localeCompare(b.inicio || '')));
-  }, [context.aulas, context.aulasEmRevisao, somenteRevisao, historico, searchDate, searchTurma, searchInstrutor, filterShift, adminTab, formattedDate]);
+  }, [context.aulas, context.aulasEmRevisao, historico, searchDate, searchTurma, searchInstrutor, filterShift, adminTab, formattedDate]);
 
   React.useEffect(() => { setLimiteLinhas(100); }, [adminTab, searchDate, searchTurma, searchInstrutor, filterShift]);
 
@@ -1406,12 +1404,6 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ aba, onAba, onNavigate }) => 
 
             <div className="mb-5 flex flex-wrap items-center gap-2">
               {adminTab === 'aulas' && (
-                <button type="button" aria-pressed={somenteRevisao} onClick={() => setSomenteRevisao(!somenteRevisao)}
-                  className={`min-h-10 rounded-full border px-4 text-sm font-semibold ${somenteRevisao ? 'bg-amber-100 border-amber-400' : 'bg-white border-slate-200'}`}>
-                  Revisão manual ({context.aulasEmRevisao.filter(a => dataISO(a.data) >= dataLocal()).length})
-                </button>
-              )}
-              {adminTab === 'aulas' && (
                 <button type="button" aria-pressed={searchDate === hojeBR} onClick={() => setSearchDate(searchDate === hojeBR ? '' : hojeBR)}
                   className={`inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-sm font-semibold transition-colors ${searchDate === hojeBR ? 'bg-[#0F2A52] text-white' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>
                   <Calendar className="h-4 w-4" /> Hoje
@@ -1460,8 +1452,13 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ aba, onAba, onNavigate }) => 
                     const [salaPrincipal, ...salaDetalhe] = formatarNomeSala(aula.sala).split(' — ');
                     const turno = ROTULO_TURNO[aula.turno] || ROTULO_TURNO.Matutino;
                     const uc = aula.unidade_curricular ? formatarUnidadeCurricular(aula.unidade_curricular) : '—';
+                    let motivoRevisao = '';
+                    if (adminTab === 'aulas') {
+                      if (estaEmManutencao(aula.sala, aula.data, context.manutencoes)) motivoRevisao = 'Ambiente trancado';
+                      else if (aula.conflitoImportacao) motivoRevisao = 'Conflito de ambiente';
+                    }
                     return (
-                      <tr key={aula.id} className="align-top hover:bg-slate-50">
+                      <tr key={aula.id} className={`align-top ${motivoRevisao ? 'aula-em-revisao' : 'hover:bg-slate-50'}`}>
                         <td className="whitespace-nowrap px-4 py-3 font-semibold tabular-nums">{aula.data}</td>
                         <td className="whitespace-nowrap px-4 py-3">
                           <span className="font-semibold tabular-nums">{aula.inicio}{aula.fim ? `–${aula.fim}` : ''}</span>
@@ -1469,9 +1466,7 @@ const AdminScreen: React.FC<AdminScreenProps> = ({ aba, onAba, onNavigate }) => 
                         </td>
                         <td className="px-4 py-3">
                           <p className="font-semibold">{salaPrincipal}</p>
-                          {adminTab === 'aulas' && (estaEmManutencao(aula.sala, aula.data, context.manutencoes)
-                            ? <span className="text-xs font-bold text-amber-800">Revisão manual · Ambiente trancado</span>
-                            : aula.conflitoImportacao && <span className="text-xs font-bold text-amber-800">Revisão manual · Conflito de ambiente</span>)}
+                          {motivoRevisao && <span className="text-xs font-bold text-red-900">Revisão manual · {motivoRevisao}</span>}
                           {salaDetalhe.length > 0 && <p className="text-xs text-slate-500">{salaDetalhe.join(' · ')}</p>}
                         </td>
                         <td className="px-4 py-3 font-semibold">{aula.turma}</td>
