@@ -66,7 +66,7 @@ describe('gravação de aulas e importação', () => {
     try { await sessao().uploadCSV(arquivo); }
     finally { vi.restoreAllMocks(); }
     expect(firestore.excluir).not.toHaveBeenCalled();
-    expect(firestore.inserir).not.toHaveBeenCalled();
+    expect(firestore.inserir).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ turma: 'Nova', conflitoImportacao: true }));
     expect(firestore.addDoc.mock.calls.find(([ref]) => ref.path.endsWith('/logs'))?.[1])
       .toMatchObject({ acao: 'IMPORTAR_CSV', entidadeTipo: 'csv', entidadeId: 'aulas.csv' });
   });
@@ -75,6 +75,15 @@ describe('gravação de aulas e importação', () => {
     await sessao().addAula(aula({ origem }));
     expect(firestore.addDoc.mock.calls.find(([ref]) => ref.path.endsWith('/aulas'))?.[1])
       .toMatchObject({ origem, modificadoManualmente: true });
+  });
+
+  it('recusa cadastro e realocação em ambiente trancado antes da escrita', async () => {
+    const contexto = sessao();
+    firestore.getDocs.mockResolvedValue({ docs: [{ data: () => ({ sala: 'Auditório', ativo: true, inicio: '11/11/2026' }) }] });
+    await expect(contexto.addAula(aula())).rejects.toThrow('trancado');
+    await expect(contexto.updateAula('a', aula())).rejects.toThrow('trancado');
+    expect(firestore.addDoc).not.toHaveBeenCalled();
+    expect(firestore.updateDoc).not.toHaveBeenCalled();
   });
 
   it('marca edição como manual', async () => {

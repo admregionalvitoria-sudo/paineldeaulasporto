@@ -1,3 +1,4 @@
+import { correspondeTurma } from '../utils/sobreposicaoReservas';
 import { describe, expect, it } from 'vitest';
 import { chaveTurma, mesmoInstrutor, sobreporReservas } from '../utils/sobreposicaoReservas';
 import type { Aula } from '../types';
@@ -39,4 +40,10 @@ describe('sobreposição de reservas aprovadas', () => {
     expect(mesmoInstrutor('Ângela Barcelos', 'ANGELA BARCELOS TOSTA CARDOSO')).toBe(true);
     expect(mesmoInstrutor('', 'ANGELA')).toBe(false);
   });
+});
+
+it('localiza o código da DDS da planilha com os zeros usados na busca', () => {
+  expect(correspondeTurma('HTC-DDS-2-01', 'DDS-02-01')).toBe(true);
+  expect(correspondeTurma('HTC-DDS-2-01', 'dds 2 1')).toBe(true);
+  expect(correspondeTurma('HTC-DDS-20-1', 'DDS-02-01')).toBe(false);
 });

@@ -1,3 +1,5 @@
+import { dataBR } from './datas';
+import { formatarNomeSala } from './roomFormatter';
 import type { ManutencaoAmbiente } from '../types';
 
 export const normalizarNomeAmbiente = (nome: string): string => (nome || '').trim().replace(/\s+/g, ' ').toUpperCase();
@@ -9,8 +11,8 @@ export function dataBRNumero(data: string): number {
 }
 
 export function estaEmManutencao(sala: string, data: string, manutencoes: ManutencaoAmbiente[] = []): ManutencaoAmbiente | undefined {
-  const dia = dataBRNumero(data);
+  const dia = dataBRNumero(dataBR(data));
   if (!dia) return undefined;
-  return manutencoes.find(m => m.ativo && normalizarNomeAmbiente(m.sala) === normalizarNomeAmbiente(sala) &&
+  return manutencoes.find(m => m.ativo && normalizarNomeAmbiente(formatarNomeSala(m.sala)) === normalizarNomeAmbiente(formatarNomeSala(sala)) &&
     dataBRNumero(m.inicio) > 0 && dataBRNumero(m.inicio) <= dia && (!m.fim || dataBRNumero(m.fim) >= dia));
 }

@@ -1,5 +1,5 @@
 import { dataLocal, dataBR } from '../utils/datas';
-import { sobreporReservas } from '../utils/sobreposicaoReservas';
+import { correspondeTurma, sobreporReservas } from '../utils/sobreposicaoReservas';
 import React, { useContext, useEffect, useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { DataContext } from '../context/DataContext';
@@ -486,7 +486,7 @@ const DashboardScreen: React.FC<{ onAdminClick: () => void; onAgendamentoClick?:
                 if (!term) return true;
 
                 return (
-                    a.turma.toLowerCase().includes(term) ||
+                    correspondeTurma(a.turma, term) ||
                     a.instrutor.toLowerCase().includes(term) ||
                     a.sala.toLowerCase().includes(term) ||
                     formatarUnidadeCurricular(a.unidade_curricular).toLowerCase().includes(term)

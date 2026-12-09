@@ -30,9 +30,10 @@ describe('reimportação preserva ajustes manuais', () => {
     expect(plano.excluirIds).toEqual(['substituir', 'sumiu-do-csv']);
     expect(plano.preservadas).toBe(3);
     expect(plano.historicas).toBe(2);
-    expect(plano.inserir.map(a => [a.sala, a.data, a.turno])).toEqual([
+    expect(plano.inserir.filter(a => !a.conflitoImportacao).map(a => [a.sala, a.data, a.turno])).toEqual([
       ['Sala 1', '11/11/2026', 'Matutino'], ['Sala 3', '11/11/2026', 'Noturno'], ['Sala 3', '13/11/2026', 'Matutino'],
     ]);
+    expect(plano.inserir.filter(a => a.conflitoImportacao)).toHaveLength(3);
     expect(plano.inserir.every(a => a.origem === 'csv' && a.modificadoManualmente === false)).toBe(true);
     expect(JSON.stringify({ atuais, csv })).toBe(snapshot);
   });
@@ -40,7 +41,17 @@ describe('reimportação preserva ajustes manuais', () => {
   it('preserva ajustes inativos e permite importação só com colisões sem apagá-los', () => {
     const atuais = [aula({ modificadoManualmente: true, ativa: false })];
     const plano = planejarImportacaoAulas(atuais, [aula({ turma: 'CSV' })], '11/11/2026');
-    expect(plano).toMatchObject({ excluirIds: [], inserir: [], preservadas: 1 });
+    expect(plano).toMatchObject({ excluirIds: [], inserir: [{ turma: 'CSV', conflitoImportacao: true }], preservadas: 1 });
+  });
+
+  it('preserva a segunda turma em revisão e respeita sua realocação no próximo envio', () => {
+    const linhas = [aula(), aula({ turma: 'HTC-DDS-2-01' })];
+    const primeira = planejarImportacaoAulas([], linhas, '11/11/2026');
+    expect(primeira.inserir.map(a => a.conflitoImportacao)).toEqual([false, true]);
+    const realocada = aula({ ...primeira.inserir[1], sala: 'Sala 10', conflitoImportacao: false, modificadoManualmente: true });
+    const segunda = planejarImportacaoAulas([realocada], linhas, '11/11/2026');
+    expect(segunda.excluirIds).toEqual([]);
+    expect(segunda.inserir.map(a => a.turma)).toEqual(['Original']);
   });
 
   it('não duplica CSV com mesma sala/data/turno e compara dias e meses corretamente', () => {
