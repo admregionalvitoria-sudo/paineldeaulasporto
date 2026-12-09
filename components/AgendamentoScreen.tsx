@@ -1,8 +1,9 @@
+import { ChevronLeft, ChevronRight, CalendarDays, SlidersHorizontal, LockKeyhole } from 'lucide-react';
+import './agendamento.css';
 import { dataBR, dataLocal } from '../utils/datas';
 import React, { useState, useContext, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAgendamentos, DataContext } from '../context/DataContext';
-import useCurrentTime from '../hooks/useCurrentTime';
 import { formatarUnidadeCurricular, CANONICAL_UNIDADES_CURRICULARES } from '../utils/curricularUnits';
 import { estaEmManutencao } from '../utils/ambientes';
 import { mascaraTelefone, normalizarTelefone, validarContatoAgendamento } from '../utils/notificacaoAgendamento.mjs';
@@ -171,12 +172,13 @@ const AgendamentoModal: React.FC<{
     };
 
     return (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-[#0F2A52]/80 backdrop-blur-md">
+        <div className="booking-overlay fixed inset-0 z-[120] flex items-center justify-center p-4 bg-[#0F2A52]/80 backdrop-blur-md">
             <motion.div
                 initial={{ opacity: 0, scale: 0.95, y: 15 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95 }}
-                className="bg-white border border-[#E5E7EB] w-full max-w-xl rounded-[2.5rem] p-6 md:p-8 shadow-2xl overflow-hidden relative text-[#0F2A52]"
+                role="dialog" aria-modal="true" aria-label="Solicitação de sala"
+                className="booking-sheet bg-white border border-[#E5E7EB] w-full max-w-xl rounded-[2.5rem] p-6 md:p-8 shadow-2xl overflow-hidden relative text-[#0F2A52]"
             >
                 <div className="flex justify-between items-start mb-6">
                     <div>
@@ -194,7 +196,7 @@ const AgendamentoModal: React.FC<{
                         </p>
                     </div>
                     <button
-                        onClick={onClose}
+                        aria-label="Fechar" onClick={onClose}
                         className="p-2 hover:bg-[#F1F5F9] rounded-full transition-all text-[#6B7280] hover:text-[#0F2A52]"
                     >
                         <XIcon className="w-5 h-5" />
@@ -432,12 +434,13 @@ const SalaDetalhesModal: React.FC<{
     const turnos = ['Vespertino', 'Noturno'];
 
     return (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-5 bg-[#0F2A52]/80 backdrop-blur-md">
+        <div className="booking-overlay fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-5 bg-[#0F2A52]/80 backdrop-blur-md">
             <motion.div
                 initial={{ opacity: 0, scale: 0.96 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.96 }}
-                className="bg-white border border-[#E5E7EB] w-full max-w-4xl rounded-[2.5rem] p-6 md:p-8 shadow-2xl overflow-hidden relative text-[#0F2A52] flex flex-col max-h-[90vh]"
+                role="dialog" aria-modal="true" aria-label="Calendário de disponibilidade"
+                className="booking-sheet bg-white border border-[#E5E7EB] w-full max-w-4xl rounded-[2.5rem] p-6 md:p-8 shadow-2xl overflow-hidden relative text-[#0F2A52] flex flex-col max-h-[90vh]"
             >
                 <div className="flex justify-between items-start mb-6">
                     <div>
@@ -455,7 +458,7 @@ const SalaDetalhesModal: React.FC<{
                         </p>
                     </div>
                     <button
-                        onClick={onClose}
+                        aria-label="Fechar" onClick={onClose}
                         className="p-2.5 hover:bg-[#F1F5F9] rounded-full transition-all text-[#6B7280] hover:text-[#0F2A52]"
                     >
                         <XIcon className="w-6 h-6" />
@@ -603,8 +606,6 @@ const AgendamentoScreen: React.FC<{
 }> = ({ onReturnToDashboard, onGoToAdmin }) => {
     const context = useContext(DataContext);
     const agendamentosPublicos = useAgendamentos('publico');
-    const { formattedDate, formattedTime } = useCurrentTime();
-
     // Filtros de busca
     const [selectedDate, setSelectedDate] = useState<string>(formatDateToBR(new Date()));
     const [selectedTurno, setSelectedTurno] = useState<string>('todos');
@@ -690,11 +691,6 @@ const AgendamentoScreen: React.FC<{
         });
     }, [salasComDisponibilidade, searchQuery, statusFilter]);
 
-    // Contadores rápidos
-    const totalSalas = salasComDisponibilidade.length;
-    const totalLivres = salasComDisponibilidade.filter(s => s.dispFoco.status === 'livre').length;
-    const totalPendentes = salasComDisponibilidade.filter(s => s.dispFoco.status === 'pendente').length;
-
     // Próximas datas rápidas (Hoje, Amanhã, D+2, D+3, D+4, D+5)
     const datasRapidas = useMemo(() => {
         const list = [];
@@ -704,48 +700,18 @@ const AgendamentoScreen: React.FC<{
             d.setDate(hoje.getDate() + i);
             list.push({
                 dataStr: formatDateToBR(d),
-                label: i === 0 ? 'Hoje' : (i === 1 ? 'Amanhã' : d.toLocaleDateString('pt-BR', { weekday: 'short' }).toUpperCase()),
-                diaMes: `${d.getDate()}/${d.getMonth() + 1}`
+                label: i === 0 ? 'Hoje' : (i === 1 ? 'Amanhã' : d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')),
+                dia: d.getDate()
             });
         }
         return list;
     }, []);
 
     return (
-        <div className="min-h-screen w-screen bg-[#EDF1F6] text-[#0F2A52] font-sans flex flex-col">
-            {/* Header Limpo e Otimizado para Mobile */}
-            <header className="flex-none px-4 py-3 md:px-8 border-b border-[#E5E7EB] bg-white/95 backdrop-blur-xl shadow-xs sticky top-0 z-30 flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                    <img
-                        src="https://res.cloudinary.com/dlrdwblso/image/upload/v1785334994/SENAI_COMPLETA_PREFERENCIAL_svm23u.png"
-                        alt="Logo SENAI"
-                        className="h-7 md:h-9 w-auto object-contain"
-                        referrerPolicy="no-referrer"
-                    />
-                    <div className="h-6 w-px bg-[#CBD5E1] hidden sm:block" />
-                    <div>
-                        <h1 className="text-xs md:text-sm font-black uppercase tracking-wider text-[#0F2A52] leading-tight">
-                            Agendamento de Salas
-                        </h1>
-                        <p className="text-[10px] text-[#64748B] font-semibold hidden sm:block">
-                            Consulta em tempo real de disponibilidade e reserva de ambientes
-                        </p>
-                    </div>
-                </div>
-
-                <div className="flex items-center gap-3">
-                    <div className="text-right hidden sm:block">
-                        <span className="text-xs font-black text-[#0F2A52] block leading-none">{formattedTime}</span>
-                        <span className="text-[10px] text-[#64748B] font-bold block mt-0.5">{formattedDate}</span>
-                    </div>
-
-                    <button
-                        onClick={onReturnToDashboard}
-                        className="px-3 py-1.5 md:px-4 md:py-2 bg-[#0F2A52] text-white rounded-xl text-xs font-black uppercase hover:bg-[#1D4E8C] transition-all flex items-center gap-1.5 shadow-xs"
-                    >
-                        <span>Voltar ao Painel</span>
-                    </button>
-                </div>
+        <div className="booking-page">
+            <header className="booking-nav">
+                <button onClick={onReturnToDashboard}><ChevronLeft size={19} /> Painel</button>
+                <img src="https://res.cloudinary.com/dlrdwblso/image/upload/v1785334994/SENAI_COMPLETA_PREFERENCIAL_svm23u.png" alt="Findes SENAI" />
             </header>
 
             {/* Banner de Feedback quando há sucesso */}
@@ -766,274 +732,91 @@ const AgendamentoScreen: React.FC<{
                 )}
             </AnimatePresence>
 
-            {/* Conteúdo Principal Otimizado */}
-            <main className="flex-1 max-w-6xl w-full mx-auto p-3.5 sm:p-5 md:p-6 flex flex-col gap-4">
-                {/* Barra de Filtros e Busca */}
-                <div className="bg-white rounded-2xl md:rounded-3xl p-3.5 sm:p-4 md:p-5 border border-[#E2E8F0] shadow-xs flex flex-col gap-3">
-                    {/* Campo de Busca por Sala */}
-                    <div className="relative">
-                        <SearchIcon className="w-4 h-4 text-[#94A3B8] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                        <input
-                            type="text"
-                            placeholder="Buscar sala por nome (ex: LAB01, SALA 05, LAB04)..."
-                            value={searchQuery}
-                            onChange={e => setSearchQuery(e.target.value)}
-                            className="w-full pl-10 pr-4 py-2.5 bg-[#F8FAFC] border border-[#CBD5E1] rounded-xl text-xs font-bold outline-none focus:border-[#F4901E] text-[#0F2A52] placeholder-[#94A3B8]"
-                        />
-                        {searchQuery && (
-                            <button
-                                onClick={() => setSearchQuery('')}
-                                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
-                            >
-                                <XIcon className="w-3.5 h-3.5" />
-                            </button>
-                        )}
-                    </div>
-
-                    {/* Seleção de Datas Rápidas */}
-                    <div className="flex flex-col gap-1">
-                        <div className="flex items-center justify-between">
-                            <label className="text-[10px] font-black uppercase text-[#64748B] tracking-wider">
-                                Data:
-                            </label>
-                            <div className="flex items-center gap-1.5">
-                                <span className="text-[10px] font-bold text-[#64748B]">Outra:</span>
-                                <input
-                                    type="date"
-                                    value={formatBRToInputDate(selectedDate)}
-                                    onChange={e => e.target.value && setSelectedDate(formatInputDateToBR(e.target.value))}
-                                    className="bg-[#F8FAFC] border border-[#CBD5E1] px-2 py-0.5 rounded-lg text-[11px] font-bold text-[#0F2A52] outline-none"
-                                />
-                            </div>
-                        </div>
-
-                        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-                            {datasRapidas.map((item) => {
-                                const isSelected = selectedDate === item.dataStr;
-                                return (
-                                    <button
-                                        key={item.dataStr}
-                                        onClick={() => setSelectedDate(item.dataStr)}
-                                        className={`py-2 px-1.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center ${
-                                            isSelected
-                                            ? 'bg-[#0F2A52] text-white border-[#0F2A52] shadow-xs'
-                                            : 'bg-[#F8FAFC] text-[#0F2A52] border-[#E2E8F0] hover:border-[#CBD5E1]'
-                                        }`}
-                                    >
-                                        <div className="flex items-center gap-1">
-                                            <CalendarIcon className={`w-3 h-3 ${isSelected ? 'text-[#F4901E]' : 'text-[#64748B]'}`} />
-                                            <span className="text-[10px] font-black uppercase">{item.label}</span>
-                                        </div>
-                                        <span className={`text-[9px] font-bold mt-0.5 ${isSelected ? 'text-blue-200' : 'text-[#64748B]'}`}>
-                                            {item.diaMes}
-                                        </span>
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </div>
-
-                    {/* Filtros de Turno e Status */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#E2E8F0]">
-                        <div className="flex flex-col gap-1">
-                            <label className="text-[10px] font-black uppercase text-[#64748B] tracking-wider">
-                                Turno:
-                            </label>
-                            <div className="flex bg-[#F8FAFC] p-1 rounded-xl border border-[#E2E8F0] gap-1 overflow-x-auto">
-                                {[
-                                    { id: 'todos', label: 'Todos' },
-                                    { id: 'Vespertino', label: 'Tarde' },
-                                    { id: 'Noturno', label: 'Noite' },
-                                ].map(t => (
-                                    <button
-                                        key={t.id}
-                                        onClick={() => setSelectedTurno(t.id)}
-                                        className={`flex-1 min-w-[50px] py-1.5 rounded-lg text-[10px] font-black uppercase transition-all whitespace-nowrap ${
-                                            selectedTurno === t.id
-                                            ? 'bg-[#F4901E] text-white shadow-xs'
-                                            : 'text-[#64748B] hover:text-[#0F2A52]'
-                                        }`}
-                                    >
-                                        {t.label}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-
-                        <div className="flex flex-col gap-1">
-                            <label className="text-[10px] font-black uppercase text-[#64748B] tracking-wider">
-                                Status:
-                            </label>
-                            <div className="flex bg-[#F8FAFC] p-1 rounded-xl border border-[#E2E8F0] gap-1 overflow-x-auto">
-                                {[
-                                    { id: 'todos', label: 'Todas' },
-                                    { id: 'livre', label: 'Livres' },
-                                    { id: 'pendente', label: 'Pendentes' },
-                                    { id: 'ocupada', label: 'Ocupadas' },
-                                ].map(st => (
-                                    <button
-                                        key={st.id}
-                                        onClick={() => setStatusFilter(st.id as any)}
-                                        className={`flex-1 min-w-[50px] py-1.5 rounded-lg text-[10px] font-black uppercase transition-all whitespace-nowrap ${
-                                            statusFilter === st.id
-                                            ? 'bg-[#0F2A52] text-white shadow-xs'
-                                            : 'text-[#64748B] hover:text-[#0F2A52]'
-                                        }`}
-                                    >
-                                        {st.label}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-                    </div>
+            <main className="booking-main">
+                <h1>Agendamento de salas</h1>
+                <div className="booking-search">
+                    <SearchIcon className="size-5" />
+                    <input type="search" aria-label="Buscar ambiente" placeholder="Buscar sala ou laboratório"
+                        value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
                 </div>
-
-                {/* Lista Vertical de Salas Otimizada para Mobile */}
-                <div className="flex flex-col gap-2.5">
-                    <div className="flex items-center justify-between px-1">
-                        <span className="text-xs font-black uppercase tracking-wider text-[#0F2A52]">
-                            Ambientes / Salas ({salasFiltradas.length})
-                        </span>
-                        <span className="text-[11px] text-[#64748B]">
-                            {selectedDate} • {selectedTurno === 'todos' ? 'Todos os turnos' : (selectedTurno === 'Vespertino' ? 'Tarde' : 'Noite')}
-                        </span>
+                <section className="booking-dates" aria-label="Data da consulta">
+                    <div className="booking-date-heading">
+                        <h2>{formatBRToDate(selectedDate).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}</h2>
+                        <label className="booking-date-picker">
+                            <CalendarDays size={17} /> {selectedDate}
+                            <input aria-label="Escolher outra data" type="date" value={formatBRToInputDate(selectedDate)}
+                                onChange={e => e.target.value && setSelectedDate(formatInputDateToBR(e.target.value))} />
+                        </label>
                     </div>
-
-                    {/* Linhas da Lista de Salas */}
-                    <div className="flex flex-col gap-2.5">
+                    <div className="booking-days">
+                        {datasRapidas.map(item => (
+                            <button key={item.dataStr} aria-label={item.label + ', ' + item.dataStr}
+                                aria-pressed={selectedDate === item.dataStr} onClick={() => setSelectedDate(item.dataStr)}>
+                                <span>{item.label}</span><strong>{item.dia}</strong>
+                            </button>
+                        ))}
+                    </div>
+                </section>
+                <div className="booking-tools">
+                    <div className="booking-segments" role="group" aria-label="Turno">
+                        {['todos', 'Vespertino', 'Noturno'].map((turno, i) => (
+                            <button key={turno} aria-pressed={selectedTurno === turno} onClick={() => setSelectedTurno(turno)}>
+                                {['Todos', 'Tarde', 'Noite'][i]}
+                            </button>
+                        ))}
+                    </div>
+                    <label className="booking-status">
+                        <SlidersHorizontal size={17} />
+                        <select aria-label="Filtrar disponibilidade" value={statusFilter}
+                            onChange={e => setStatusFilter(e.target.value as typeof statusFilter)}>
+                            <option value="todos">Todas</option><option value="livre">Livres</option>
+                            <option value="pendente">Pendentes</option><option value="ocupada">Ocupadas</option>
+                        </select>
+                    </label>
+                </div>
+                <section aria-labelledby="booking-results">
+                    <h2 id="booking-results" className="booking-results-title">Ambientes <span>{salasFiltradas.length}</span></h2>
+                    <div className="booking-rooms">
                         {salasFiltradas.map(item => {
-                            const isLivre = item.dispFoco.status === 'livre';
-                            const isPendente = item.dispFoco.status === 'pendente';
-                            const nomeFormatado = formatarNomeSala(item.sala);
-
+                            const [nome, ...detalhes] = formatarNomeSala(item.sala).split(' — ');
+                            const manutencao = item.dispFoco.status === 'manutencao';
                             return (
-                                <motion.div
-                                    key={item.sala}
-                                    initial={{ opacity: 0, y: 6 }}
-                                    animate={{ opacity: 1, y: 0 }}
-                                    className={`bg-white rounded-2xl p-3.5 sm:p-4 border transition-all duration-200 shadow-xs flex flex-col gap-3 hover:shadow-md ${
-                                        isLivre
-                                        ? 'border-emerald-200/90'
-                                        : isPendente
-                                        ? 'border-amber-200/90'
-                                        : 'border-slate-200'
-                                    }`}
-                                >
-                                    {/* Topo do item da lista: Nome da sala + Badge geral + Ações */}
-                                    <div className="flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
-                                        <div className="flex items-center gap-2.5 min-w-0">
-                                            <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center font-black text-xs flex-shrink-0 ${
-                                                isLivre ? 'bg-emerald-100 text-emerald-800' : isPendente ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-600'
-                                            }`}>
-                                                <BuildingIcon className="w-5 h-5" />
-                                            </div>
-                                            <div className="flex flex-col min-w-0">
-                                                <h3 className="text-sm sm:text-base font-black uppercase text-[#0F2A52] tracking-tight truncate">
-                                                    {nomeFormatado}
-                                                </h3>
-                                                <span className="text-[10px] font-bold text-[#64748B] flex items-center gap-1">
-                                                    {item.dispFoco.status === 'manutencao' ? `Em manutenção: ${item.dispFoco.motivoManutencao}` : 'Ambiente SENAI'}
-                                                </span>
-                                            </div>
-                                        </div>
-
-                                        <div className="flex items-center gap-2 w-full sm:w-auto justify-end pt-1 sm:pt-0">
-                                            <button
-                                                onClick={() => setModalDetalhesSala(item.sala)}
-                                                className="px-3 py-2 rounded-xl border border-[#CBD5E1] text-[#0F2A52] hover:bg-[#F1F5F9] font-bold text-xs transition-all flex items-center gap-1"
-                                                title="Ver todos os horários desta sala"
-                                            >
-                                                <CalendarIcon className="w-3.5 h-3.5 text-[#1D4E8C]" />
-                                                <span className="text-[11px]">Calendário</span>
-                                            </button>
-
-                                            {item.dispFoco.status !== 'manutencao' && <button
-                                                onClick={() => setModalSolicitacao({
-                                                    open: true,
-                                                    sala: item.sala,
-                                                    data: selectedDate,
-                                                    turno: selectedTurno === 'todos' ? 'Vespertino' : selectedTurno
-                                                })}
-                                                className={`px-4 py-2 rounded-xl font-black uppercase text-xs transition-all flex items-center gap-1.5 shadow-xs ${
-                                                    isLivre
-                                                    ? 'bg-[#F4901E] text-white hover:bg-[#E67E22]'
-                                                    : 'bg-[#0F2A52] text-white hover:bg-[#1D4E8C]'
-                                                }`}
-                                            >
-                                                <PlusCircleIcon className="w-3.5 h-3.5" />
-                                                <span>Agendar</span>
-                                            </button>}
-                                        </div>
+                                <article key={item.sala} className="booking-room">
+                                    <div className="booking-room-heading">
+                                        <div><h3>{nome}</h3>{detalhes.length > 0 && <p>{detalhes.join(' · ')}</p>}</div>
+                                        <button className="booking-calendar" aria-label={'Ver calendário de ' + nome}
+                                            onClick={() => setModalDetalhesSala(item.sala)}><CalendarDays size={20} /></button>
                                     </div>
-
-                                    {/* Indicadores dos 2 Turnos em Linha Horizontal Otimizada para Mobile */}
-                                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#F1F5F9]">
-                                        {[
-                                            { nome: 'Tarde', disp: item.dispVespertino, turnoKey: 'Vespertino' },
-                                            { nome: 'Noite', disp: item.dispNoturno, turnoKey: 'Noturno' },
-                                        ].map(tObj => {
-                                            const status = tObj.disp.status;
-                                            const isSlotLivre = status === 'livre';
-
-                                            return (
-                                                <button
-                                                    key={tObj.nome}
-                                                    onClick={() => {
-                                                        if (isSlotLivre) {
-                                                            setModalSolicitacao({
-                                                                open: true,
-                                                                sala: item.sala,
-                                                                data: selectedDate,
-                                                                turno: tObj.turnoKey
-                                                            });
-                                                        }
-                                                    }}
-                                                    className={`p-2 rounded-xl border text-left transition-all flex flex-col gap-0.5 ${
-                                                        status === 'manutencao' ? 'bg-amber-50 border-slate-300 cursor-default' : status === 'livre' ? 'bg-emerald-50/70 border-emerald-200 hover:border-emerald-400 cursor-pointer' :
-                                                        status === 'pendente' ? 'bg-amber-50/70 border-amber-200 cursor-default' :
-                                                        status === 'reservada' ? 'bg-blue-50/70 border-blue-200 cursor-default' : 'bg-red-50/70 border-red-200 cursor-default'
-                                                    }`}
-                                                >
-                                                    <span className="text-[10px] font-bold text-[#64748B]">{tObj.nome}</span>
-                                                    {status === 'manutencao' && <span className="text-xs text-amber-800">{tObj.disp.motivoManutencao}</span>}
-                                                    <span className={`text-[10px] font-black truncate ${
-                                                        status === 'manutencao' ? 'text-slate-600' : status === 'livre' ? 'text-emerald-700' :
-                                                        status === 'pendente' ? 'text-amber-700' :
-                                                        status === 'reservada' ? 'text-blue-700' : 'text-red-700'
-                                                    }`}>
-                                                        {status === 'manutencao' ? 'Em manutenção' : status === 'livre' ? '🟢 Livre' :
-                                                         status === 'pendente' ? '🟡 Pendente' :
-                                                         status === 'reservada' ? '🔵 Reservado' : '🔴 Aula'}
-                                                    </span>
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                </motion.div>
+                                    {manutencao ? (
+                                        <div className="booking-lock"><LockKeyhole size={17} />
+                                            <div><strong>Em manutenção</strong>{item.dispFoco.motivoManutencao && <p>{item.dispFoco.motivoManutencao}</p>}</div>
+                                        </div>
+                                    ) : (
+                                        <div className="booking-slots">
+                                            {[
+                                                { nome: 'Tarde', turno: 'Vespertino', disp: item.dispVespertino },
+                                                { nome: 'Noite', turno: 'Noturno', disp: item.dispNoturno },
+                                            ].filter(slot => selectedTurno === 'todos' || selectedTurno === slot.turno).map(slot => {
+                                                const podeSolicitar = slot.disp.status === 'livre' || slot.disp.status === 'pendente';
+                                                const rotulo = { livre: 'Agendar', pendente: 'Pendente', reservada: 'Reservado', ocupada_aula: 'Em aula', manutencao: 'Manutenção' }[slot.disp.status];
+                                                return (
+                                                    <button key={slot.turno} disabled={!podeSolicitar} className="booking-slot" data-status={slot.disp.status}
+                                                        aria-label={rotulo + ' · ' + nome + ' · ' + slot.nome}
+                                                        onClick={() => setModalSolicitacao({ open: true, sala: item.sala, data: selectedDate, turno: slot.turno })}>
+                                                        <span>{slot.nome}</span><strong>{rotulo}</strong>{podeSolicitar && <ChevronRight size={17} />}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </article>
                             );
                         })}
                     </div>
-
-                    {salasFiltradas.length === 0 && (
-                        <div className="bg-white rounded-2xl md:rounded-3xl p-8 md:p-12 text-center border border-[#E2E8F0] flex flex-col items-center justify-center gap-3">
-                            <BuildingIcon className="w-10 h-10 text-[#94A3B8]" />
-                            <h3 className="text-sm md:text-base font-black uppercase text-[#0F2A52]">Nenhuma sala encontrada</h3>
-                            <p className="text-xs text-[#64748B] max-w-md">
-                                Nenhuma sala corresponde aos filtros selecionados. Tente limpar os filtros ou selecionar outra data.
-                            </p>
-                            <button
-                                onClick={() => {
-                                    setSearchQuery('');
-                                    setSelectedTurno('todos');
-                                    setStatusFilter('todos');
-                                }}
-                                className="mt-2 bg-[#0F2A52] text-white px-5 py-2.5 rounded-xl text-xs font-black uppercase hover:bg-[#1D4E8C] transition-all"
-                            >
-                                Limpar Filtros
-                            </button>
-                        </div>
-                    )}
-                </div>
+                    {salasFiltradas.length === 0 && <div className="booking-empty"><h3>Nenhum ambiente encontrado</h3>
+                        <button onClick={() => { setSearchQuery(''); setSelectedTurno('todos'); setStatusFilter('todos'); }}>Limpar filtros</button>
+                    </div>}
+                </section>
             </main>
 
             {/* Modal de Formulário de Agendamento */}
