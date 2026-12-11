@@ -206,6 +206,7 @@ export type AuditAction =
   | string;
 
 export interface LogEntry {
+  detalhes?: string;
   id: string;
   actorUid: string;
   actorEmail: string;

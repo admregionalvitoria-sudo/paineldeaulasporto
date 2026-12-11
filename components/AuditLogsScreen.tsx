@@ -1,8 +1,9 @@
+import { horarioAuditoria, linhaDoTempo, nomeAcao, textoCampos } from '../utils/auditoria';
 import { dataLocal } from '../utils/datas';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { collection, query, orderBy, limit, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
-import { LogEntry } from '../types';
+import { AgendamentoSala, LogEntry } from '../types';
 import { ShieldCheck, Search, Download, ArrowLeft, Clock, User, Filter, AlertCircle } from 'lucide-react';
 
 interface AuditLogsScreenProps {
@@ -15,30 +16,47 @@ const AuditLogsScreen: React.FC<AuditLogsScreenProps> = ({ onBack }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterAction, setFilterAction] = useState<string>('TODOS');
 
+  const [reservas, setReservas] = useState<AgendamentoSala[]>([]);
+  const [limite, setLimite] = useState(150);
+  const [maisAntigos, setMaisAntigos] = useState(false);
+  const [erroLogs, setErroLogs] = useState(false);
+  const [erroReservas, setErroReservas] = useState(false);
+
+  useEffect(() => onSnapshot(collection(db, 'porto', 'dados', 'agendamentos'), snapshot => {
+    setReservas(snapshot.docs.map(d => ({ ...d.data(), id: d.id } as AgendamentoSala)));
+    setErroReservas(false);
+  }, () => setErroReservas(true)), []);
+
   useEffect(() => {
+    setLoading(true);
     const logsRef = collection(db, 'porto', 'dados', 'logs');
-    const q = query(logsRef, orderBy('timestamp', 'desc'), limit(150));
+    const q = query(logsRef, orderBy('timestamp', 'desc'), limit(limite + 1));
 
     const unsub = onSnapshot(q, (snapshot) => {
       const logList = snapshot.docs.map(d => ({
         id: d.id,
         ...d.data()
       })) as LogEntry[];
-      setLogs(logList);
+      setLogs(logList.slice(0, limite));
+      setMaisAntigos(logList.length > limite);
+      setErroLogs(false);
       setLoading(false);
     }, (err) => {
+      setErroLogs(true);
       console.error("Erro ao carregar logs de auditoria:", err);
       setLoading(false);
     });
 
     return () => unsub();
-  }, []);
+  }, [limite]);
 
-  const logsFiltrados = logs.filter(log => {
-    const matchesSearch = 
-      (log.actorEmail || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (log.actorNome || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (log.entidadeId || '').toLowerCase().includes(searchTerm.toLowerCase());
+  const eventos = useMemo(() => linhaDoTempo(logs, reservas), [logs, reservas]);
+  const normalizarBusca = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\blab(?:oratorio)?[.\s-]*0*(\d+)/g, 'lab $1');
+  const termo = normalizarBusca(searchTerm.trim());
+  const logsFiltrados = eventos.filter(log => {
+    const matchesSearch = [log.actorEmail, log.actorNome, log.entidadeId, log.detalhes, nomeAcao(log.acao),
+      horarioAuditoria(log.timestamp), textoCampos(log.antes), textoCampos(log.depois)]
+      .some(valor => valor && normalizarBusca(valor).includes(termo));
 
     const matchesAction = filterAction === 'TODOS' || log.acao === filterAction;
 
@@ -48,27 +66,22 @@ const AuditLogsScreen: React.FC<AuditLogsScreenProps> = ({ onBack }) => {
   const exportarCSV = () => {
     if (logsFiltrados.length === 0) return;
 
-    const headers = ['Data/Hora', 'Usuário Email', 'Nome', 'Ação', 'Entidade Tipo', 'ID Entidade'];
-    const rows = logsFiltrados.map(l => {
-      const dataHora = l.timestamp?.toDate ? l.timestamp.toDate().toLocaleString('pt-BR') : 'Data n/d';
-      return [
-        `"${dataHora}"`,
-        `"${l.actorEmail || ''}"`,
-        `"${l.actorNome || ''}"`,
-        `"${l.acao}"`,
-        `"${l.entidadeTipo}"`,
-        `"${l.entidadeId}"`
-      ].join(';');
-    });
-
-    const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(';'), ...rows].join('\n');
-    const encodedUri = encodeURI(csvContent);
+    const headers = ['Data/hora (Brasília)', 'E-mail', 'Responsável', 'Ação', 'Entidade', 'Detalhes', 'Antes', 'Depois', 'Referência'];
+    const rows = logsFiltrados.map(l => [horarioAuditoria(l.timestamp), l.actorEmail, l.actorNome,
+      nomeAcao(l.acao), l.entidadeTipo, l.detalhes, textoCampos(l.antes), textoCampos(l.depois), l.entidadeId]);
+    const escapar = (valor = '') => {
+      const texto = /^[\s]*[=+@-]/.test(valor) ? "'" + valor : valor;
+      return '"' + texto.replace(/"/g, '""') + '"';
+    };
+    const csv = [headers, ...rows].map(row => row.map(escapar).join(';')).join('\r\n');
+    const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
+    link.href = url;
     link.setAttribute('download', `auditoria_porto_${dataLocal()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   return (
@@ -114,7 +127,7 @@ const AuditLogsScreen: React.FC<AuditLogsScreenProps> = ({ onBack }) => {
             <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8]" />
             <input
               type="text"
-              placeholder="Buscar por e-mail, nome de usuário ou ID de entidade..."
+              placeholder="Buscar professor, sala, turma, data ou referência..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-10 pr-4 py-3 bg-[#F8FAFC] border border-[#CBD5E1] rounded-xl text-xs outline-none focus:border-[#F4901E] text-[#0F2A52]"
@@ -129,35 +142,27 @@ const AuditLogsScreen: React.FC<AuditLogsScreenProps> = ({ onBack }) => {
               className="bg-[#F8FAFC] border border-[#CBD5E1] rounded-xl px-3 py-3 text-xs outline-none focus:border-[#F4901E] text-[#0F2A52] font-semibold"
             >
               <option value="TODOS">Todas as Ações</option>
-              <option value="CRIAR_AULA">Criação de Aula</option>
-              <option value="EDITAR_AULA">Edição de Aula</option>
-              <option value="EXCLUIR_AULA">Exclusão de Aula</option>
-              <option value="APROVAR_AGENDAMENTO">Aprovação de Sala</option>
-              <option value="REJEITAR_AGENDAMENTO">Recusa de Sala</option>
-              <option value="ADICIONAR_MIDIA">Upload de Mídia</option>
-              <option value="EXCLUIR_MIDIA">Exclusão de Mídia</option>
-              <option value="CRIAR_USUARIO">Criação de Usuário</option>
+              {[...new Set<string>(eventos.map(l => l.acao))].sort().map(acao => <option key={acao} value={acao}>{nomeAcao(acao)}</option>)}
             </select>
           </div>
         </div>
 
+        {(erroLogs || erroReservas) && <p role="alert">A consulta está incompleta. Falha ao carregar {erroLogs ? 'o histórico de atividades' : 'as solicitações de reserva'}.</p>}
         {/* Tabela de Logs */}
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-[#E5E7EB] text-[10px] font-black uppercase text-[#6B7280] tracking-wider">
-                <th className="py-3 px-4">Data / Hora</th>
+                <th className="py-3 px-4">Data / Hora (Brasília)</th>
                 <th className="py-3 px-4">Usuário Responsável</th>
                 <th className="py-3 px-4">Ação Realizada</th>
                 <th className="py-3 px-4">Entidade</th>
-                <th className="py-3 px-4">Detalhes / ID</th>
+                <th className="py-3 px-4">Descrição da atividade</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F1F5F9] text-xs">
               {logsFiltrados.map((log) => {
-                const dataHora = log.timestamp?.toDate 
-                  ? log.timestamp.toDate().toLocaleString('pt-BR') 
-                  : (typeof log.timestamp === 'string' ? log.timestamp : 'Agora');
+                const dataHora = horarioAuditoria(log.timestamp);
 
                 return (
                   <tr key={log.id} className="hover:bg-[#F8FAFC] transition-colors">
@@ -177,14 +182,17 @@ const AuditLogsScreen: React.FC<AuditLogsScreenProps> = ({ onBack }) => {
                         log.acao.includes('EXCLUIR') || log.acao.includes('REJEITAR') ? 'bg-red-100 text-red-800' :
                         'bg-blue-100 text-blue-800'
                       }`}>
-                        {log.acao}
+                        {nomeAcao(log.acao)}
                       </span>
                     </td>
                     <td className="py-3 px-4 font-semibold text-[#0F2A52]">
                       {log.entidadeTipo}
                     </td>
-                    <td className="py-3 px-4 text-[#64748B] font-mono text-[11px] max-w-xs truncate">
-                      {log.entidadeId || '—'}
+                    <td className="py-3 px-4 min-w-64 text-slate-700">
+                      <p className="whitespace-pre-line break-words">{log.detalhes || 'Registro antigo sem descrição.'}</p>
+                      {textoCampos(log.antes) && <p className="mt-1"><strong>Antes</strong> · {textoCampos(log.antes)}</p>}
+                      {textoCampos(log.depois) && <p className="mt-1"><strong>Depois</strong> · {textoCampos(log.depois)}</p>}
+                      {log.entidadeId && <details className="mt-1 text-xs text-slate-500"><summary className="cursor-pointer">Referência técnica</summary>{log.entidadeId}</details>}
                     </td>
                   </tr>
                 );
@@ -198,6 +206,10 @@ const AuditLogsScreen: React.FC<AuditLogsScreenProps> = ({ onBack }) => {
             </div>
           )}
         </div>
+        {maisAntigos && <button disabled={loading} onClick={() => setLimite(n => n + 150)}
+          className="rounded-xl border px-4 py-2 text-sm font-semibold">
+          {loading ? 'Carregando…' : 'Incluir registros mais antigos na consulta'}
+        </button>}
       </main>
     </div>
   );

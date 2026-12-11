@@ -1,3 +1,4 @@
+import { camposAula, pedidoAuditoria } from '../utils/auditoria';
 import { avisar, confirmar } from '../components/ui/Dialogos';
 import { montarAgendamentoPublico, planejarBackfillAgendamentos } from '../utils/agendamentosPublicos';
 import { criarAssinaturas } from '../utils/assinaturas';
@@ -1188,7 +1189,8 @@ export const DataProvider: React.FC<{ children: ReactNode; janela?: JanelaAulas 
         'EDITAR_AULA',
         'aula',
         id,
-        `Horário/dados alterados para a turma ${sanitizedAula.turma || aulaAtual?.turma} no ambiente ${novaSala} (${novoTurno})`
+        `Horário/dados alterados para a turma ${sanitizedAula.turma || aulaAtual?.turma} no ambiente ${novaSala} (${novoTurno})`,
+        camposAula(aulaAtual), camposAula({ ...aulaAtual, ...sanitizedAula })
       );
     } catch (e: any) {
       console.error(e);
@@ -1208,7 +1210,7 @@ export const DataProvider: React.FC<{ children: ReactNode; janela?: JanelaAulas 
         'EXCLUIR_AULA',
         'aula',
         id,
-        `Aula excluída: Turma ${aula?.turma || ''} no ambiente ${aula?.sala || ''} (${aula?.data || ''} - ${aula?.turno || ''})`
+        `Aula excluída: Turma ${aula?.turma || ''} no ambiente ${aula?.sala || ''} (${aula?.data || ''} - ${aula?.turno || ''})`, camposAula(aula)
       );
     } catch (e) {
       console.error(e);
@@ -1247,15 +1249,15 @@ export const DataProvider: React.FC<{ children: ReactNode; janela?: JanelaAulas 
         criadaEm: serverTimestamp(),
         ordem: aulas.length
       };
-      await addDoc(aulasCollectionRef, newAula); 
+      const aulaCriada = await addDoc(aulasCollectionRef, newAula);
       const metaDocRef = doc(db, FIRESTORE_ROOT_COLLECTION, FIRESTORE_DATA_DOCUMENT, 'meta', 'sync');
       await setDoc(metaDocRef, { updatedAt: serverTimestamp(), timestamp: Date.now() }, { merge: true });
 
       await registrarLog(
         'CRIAR_AULA',
         'aula',
-        `${aulaData.turma} - ${aulaData.sala}`,
-        `Aula cadastrada: Turma "${aulaData.turma}" no ambiente "${aulaData.sala}", Instrutor "${aulaData.instrutor}", Data ${aulaData.data} (${turnoCalculado})`
+        aulaCriada.id,
+        `Aula cadastrada: Turma "${aulaData.turma}" no ambiente "${aulaData.sala}", Instrutor "${aulaData.instrutor}", Data ${aulaData.data} (${turnoCalculado})`, null, camposAula({ ...aulaData, sala: formattedSala, turno: turnoCalculado, unidade_curricular: formattedUC, ativa: true })
       );
     } catch (e: any) {
       console.error("Erro ao adicionar aula:", e);
@@ -1513,6 +1515,9 @@ export const DataProvider: React.FC<{ children: ReactNode; janela?: JanelaAulas 
   const excluirAgendamento = async (id: string) => {
     try {
       const agendamento = await buscarAgendamento(id);
+      // Mantém o instante original consultável mesmo depois de apagar a reserva.
+      const pedido = pedidoAuditoria(agendamento);
+      await setDoc(doc(db, FIRESTORE_ROOT_COLLECTION, FIRESTORE_DATA_DOCUMENT, 'logs', pedido.id), pedido);
       await gravarReserva(id, null);
 
       await registrarLog(
