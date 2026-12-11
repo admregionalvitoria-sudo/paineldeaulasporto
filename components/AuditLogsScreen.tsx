@@ -1,4 +1,4 @@
-import { horarioAuditoria, linhaDoTempo, nomeAcao, textoCampos } from '../utils/auditoria';
+import { horarioAuditoria, linhaDoTempo, nomeAcao, professorRegistrado, textoCampos } from '../utils/auditoria';
 import { dataLocal } from '../utils/datas';
 import React, { useState, useEffect, useMemo } from 'react';
 import { collection, query, orderBy, limit, onSnapshot } from 'firebase/firestore';
@@ -66,9 +66,11 @@ const AuditLogsScreen: React.FC<AuditLogsScreenProps> = ({ onBack }) => {
   const exportarCSV = () => {
     if (logsFiltrados.length === 0) return;
 
-    const headers = ['Data/hora (Brasília)', 'E-mail', 'Responsável', 'Ação', 'Entidade', 'Detalhes', 'Antes', 'Depois', 'Referência'];
+    const headers = ['Data/hora (Brasília)', 'E-mail', 'Responsável', 'Ação', 'Entidade', 'Detalhes', 'Professor antes', 'Professor depois', 'Antes', 'Depois', 'Referência'];
     const rows = logsFiltrados.map(l => [horarioAuditoria(l.timestamp), l.actorEmail, l.actorNome,
-      nomeAcao(l.acao), l.entidadeTipo, l.detalhes, textoCampos(l.antes), textoCampos(l.depois), l.entidadeId]);
+      nomeAcao(l.acao), l.entidadeTipo, l.detalhes,
+      l.acao === 'EDITAR_AULA' ? professorRegistrado(l.antes) : '',
+      l.acao === 'EDITAR_AULA' ? professorRegistrado(l.depois) : '', textoCampos(l.antes), textoCampos(l.depois), l.entidadeId]);
     const escapar = (valor = '') => {
       const texto = /^[\s]*[=+@-]/.test(valor) ? "'" + valor : valor;
       return '"' + texto.replace(/"/g, '""') + '"';
@@ -190,6 +192,12 @@ const AuditLogsScreen: React.FC<AuditLogsScreenProps> = ({ onBack }) => {
                     </td>
                     <td className="py-3 px-4 min-w-64 text-slate-700">
                       <p className="whitespace-pre-line break-words">{log.detalhes || 'Registro antigo sem descrição.'}</p>
+                      {log.acao === 'EDITAR_AULA' && (
+                        <dl className="mt-2 grid gap-x-5 gap-y-1 sm:grid-cols-2">
+                          <div><dt className="font-semibold">Professor antes</dt><dd>{professorRegistrado(log.antes)}</dd></div>
+                          <div><dt className="font-semibold">Professor depois</dt><dd>{professorRegistrado(log.depois)}</dd></div>
+                        </dl>
+                      )}
                       {textoCampos(log.antes) && <p className="mt-1"><strong>Antes</strong> · {textoCampos(log.antes)}</p>}
                       {textoCampos(log.depois) && <p className="mt-1"><strong>Depois</strong> · {textoCampos(log.depois)}</p>}
                       {log.entidadeId && <details className="mt-1 text-xs text-slate-500"><summary className="cursor-pointer">Referência técnica</summary>{log.entidadeId}</details>}

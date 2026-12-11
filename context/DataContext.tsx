@@ -23,6 +23,7 @@ import {
   addDoc, 
   updateDoc, 
   deleteDoc, 
+  runTransaction,
   writeBatch,
   query,
   getDocs,
@@ -368,7 +369,7 @@ export const DataProvider: React.FC<{ children: ReactNode; janela?: JanelaAulas 
   };
 
   // Registro de Auditoria no Firestore
-  const registrarLog = async (
+  const dadosLog = (
     acao: AuditAction,
     entidadeTipo: string,
     entidadeId: string,
@@ -376,26 +377,30 @@ export const DataProvider: React.FC<{ children: ReactNode; janela?: JanelaAulas 
     antes?: any,
     depois?: any
   ) => {
-    try {
-      const user = auth.currentUser;
-      const email = user?.email || 'admin@senai.br';
-      const nome = user?.displayName || (user?.email ? user.email.split('@')[0] : 'Administrador SENAI');
-      const uid = user?.uid || 'system';
+    const user = auth.currentUser;
+    const email = user?.email || 'admin@senai.br';
+    const nome = user?.displayName || (user?.email ? user.email.split('@')[0] : 'Administrador SENAI');
+    const uid = user?.uid || 'system';
 
+    return {
+      actorUid: uid,
+      actorEmail: email,
+      actorNome: nome,
+      acao,
+      entidadeTipo,
+      entidadeId: String(entidadeId || ''),
+      detalhes: detalhes || '',
+      antes: antes || null,
+      depois: depois || null,
+      timestamp: serverTimestamp(),
+      dataHora: new Date().toLocaleString('pt-BR')
+    };
+  };
+
+  const registrarLog = async (...args: Parameters<typeof dadosLog>) => {
+    try {
       const logsColl = collection(db, FIRESTORE_ROOT_COLLECTION, FIRESTORE_DATA_DOCUMENT, 'logs');
-      await addDoc(logsColl, {
-        actorUid: uid,
-        actorEmail: email,
-        actorNome: nome,
-        acao,
-        entidadeTipo,
-        entidadeId: String(entidadeId || ''),
-        detalhes: detalhes || '',
-        antes: antes || null,
-        depois: depois || null,
-        timestamp: serverTimestamp(),
-        dataHora: new Date().toLocaleString('pt-BR')
-      });
+      await addDoc(logsColl, dadosLog(...args));
     } catch (logErr) {
       console.warn("Aviso ao registrar log de auditoria:", logErr);
     }
@@ -1152,46 +1157,48 @@ export const DataProvider: React.FC<{ children: ReactNode; janela?: JanelaAulas 
 
   const updateAula = async (id: string, aula: Partial<Aula>) => {
     try {
-      const aulaAtual = aulas.find(a => a.id === id);
-      const novaSala = formatarNomeSala(aula.sala || aulaAtual?.sala || '');
-      const novaData = aula.data || aulaAtual?.data || '';
-      const novoTurno = aula.inicio 
-        ? calcularTurnoPorHorario(aula.inicio) 
-        : (aula.turno || aulaAtual?.turno || 'Vespertino');
-
-      await validarAmbienteDaAula(novaSala, novaData);
-      const conflito = verificarConflitoAmbiente(novaSala, novaData, novoTurno, id);
-      if (conflito) {
-        const msg = `Conflito no ambiente: O ambiente "${novaSala}" já possui a turma "${conflito.turma}" alocada na data ${novaData} (${novoTurno}). Não é permitido o mesmo ambiente com duas turmas no mesmo horário.`;
-        avisar(msg, 'info');
-        throw new Error(msg);
-      }
-
-      const sanitizedAula: Partial<Aula> & { dataIso?: string } = { ...aula, turno: novoTurno, modificadoManualmente: true };
-      sanitizedAula.conflitoImportacao = false;
-      if (aulaAtual && !aulaAtual.modificadoManualmente && aulaAtual.origem !== 'reserva') {
-        sanitizedAula.chaveOriginalCsv = aulaAtual.chaveOriginalCsv || identidadeLinha(aulaAtual);
-      }
-      if (novaData) sanitizedAula.dataIso = dataISO(novaData);
-      if (sanitizedAula.sala) {
-        sanitizedAula.sala = formatarNomeSala(sanitizedAula.sala);
-      }
-      if (sanitizedAula.unidade_curricular !== undefined) {
-        sanitizedAula.unidade_curricular = formatarUnidadeCurricular(sanitizedAula.unidade_curricular);
-        sanitizedAula.descricao = sanitizedAula.unidade_curricular;
-      }
       const aulaDocRef = doc(db, FIRESTORE_ROOT_COLLECTION, FIRESTORE_DATA_DOCUMENT, 'aulas', id);
-      await updateDoc(aulaDocRef, sanitizedAula);
       const metaDocRef = doc(db, FIRESTORE_ROOT_COLLECTION, FIRESTORE_DATA_DOCUMENT, 'meta', 'sync');
-      await setDoc(metaDocRef, { updatedAt: serverTimestamp(), timestamp: Date.now() }, { merge: true });
+      const logRef = doc(collection(db, FIRESTORE_ROOT_COLLECTION, FIRESTORE_DATA_DOCUMENT, 'logs'));
+      await runTransaction(db, async transacao => {
+        const snapshot = await transacao.get(aulaDocRef);
+        if (!snapshot.exists()) throw new Error('Aula não encontrada.');
+        const aulaAtual = snapshot.data() as Aula;
+        const novaSala = formatarNomeSala(aula.sala || aulaAtual?.sala || '');
+        const novaData = aula.data || aulaAtual?.data || '';
+        const novoTurno = aula.inicio
+          ? calcularTurnoPorHorario(aula.inicio)
+          : (aula.turno || aulaAtual?.turno || 'Vespertino');
 
-      await registrarLog(
-        'EDITAR_AULA',
-        'aula',
-        id,
-        `Horário/dados alterados para a turma ${sanitizedAula.turma || aulaAtual?.turma} no ambiente ${novaSala} (${novoTurno})`,
-        camposAula(aulaAtual), camposAula({ ...aulaAtual, ...sanitizedAula })
-      );
+        await validarAmbienteDaAula(novaSala, novaData);
+        const conflito = verificarConflitoAmbiente(novaSala, novaData, novoTurno, id);
+        if (conflito) {
+          const msg = `Conflito no ambiente: O ambiente "${novaSala}" já possui a turma "${conflito.turma}" alocada na data ${novaData} (${novoTurno}). Não é permitido o mesmo ambiente com duas turmas no mesmo horário.`;
+          avisar(msg, 'info');
+          throw new Error(msg);
+        }
+
+        const sanitizedAula: Partial<Aula> & { dataIso?: string } = { ...aula, turno: novoTurno, modificadoManualmente: true };
+        sanitizedAula.conflitoImportacao = false;
+        if (aulaAtual && !aulaAtual.modificadoManualmente && aulaAtual.origem !== 'reserva') {
+          sanitizedAula.chaveOriginalCsv = aulaAtual.chaveOriginalCsv || identidadeLinha(aulaAtual);
+        }
+        if (novaData) sanitizedAula.dataIso = dataISO(novaData);
+        if (sanitizedAula.sala) {
+          sanitizedAula.sala = formatarNomeSala(sanitizedAula.sala);
+        }
+        if (sanitizedAula.unidade_curricular !== undefined) {
+          sanitizedAula.unidade_curricular = formatarUnidadeCurricular(sanitizedAula.unidade_curricular);
+          sanitizedAula.descricao = sanitizedAula.unidade_curricular;
+        }
+        transacao.update(aulaDocRef, sanitizedAula);
+        transacao.set(metaDocRef, { updatedAt: serverTimestamp(), timestamp: Date.now() }, { merge: true });
+        transacao.set(logRef, dadosLog(
+          'EDITAR_AULA', 'aula', id,
+          `Edição da turma ${sanitizedAula.turma || aulaAtual.turma} no ambiente ${novaSala} (${novoTurno})`,
+          camposAula(aulaAtual), camposAula({ ...aulaAtual, ...sanitizedAula })
+        ));
+      });
     } catch (e: any) {
       console.error(e);
       throw e;

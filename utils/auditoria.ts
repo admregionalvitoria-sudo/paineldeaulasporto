@@ -40,6 +40,11 @@ export function camposAula(aula?: Partial<Aula>) {
     .filter(([, valor]) => valor !== undefined));
 }
 
+export function professorRegistrado(campos?: Partial<Aula> | null): string {
+  if (typeof campos?.instrutor !== 'string') return 'Não registrado';
+  return campos.instrutor.trim() || 'Sem professor informado';
+}
+
 export function textoCampos(campos: unknown): string {
   if (!campos || typeof campos !== 'object') return '';
   return Object.entries(campos).filter(([, v]) => ['string', 'boolean', 'number'].includes(typeof v))

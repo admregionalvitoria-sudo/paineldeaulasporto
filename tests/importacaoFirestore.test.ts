@@ -12,6 +12,7 @@ vi.mock('firebase/firestore', () => ({
   collection: (_db: unknown, ...path: string[]) => ({ path: path.join('/') }),
   doc: (...args: unknown[]) => ({ id: args.length === 1 ? 'nova' : args.at(-1), path: typeof args[0] === 'object' && 'path' in args[0]! ? `${(args[0] as { path: string }).path}/nova` : args.slice(1).join('/') }),
   getDocs: firestore.getDocs, getDoc: firestore.getDoc, addDoc: firestore.addDoc, setDoc: firestore.setDoc, updateDoc: firestore.updateDoc,
+  runTransaction: async (_db: unknown, executar: Function) => executar({ get: firestore.getDoc, update: firestore.atualizar, set: firestore.inserir }),
   writeBatch: () => ({ delete: firestore.excluir, set: firestore.inserir, update: firestore.atualizar, commit: firestore.commit }),
   serverTimestamp: () => 'timestamp', onSnapshot: vi.fn(), query: vi.fn(), orderBy: vi.fn(), where: vi.fn(), getCountFromServer: vi.fn(), deleteDoc: firestore.deleteDoc,
 }));
@@ -39,6 +40,7 @@ beforeEach(() => {
   firestore.addDoc.mockResolvedValue({ id: 'nova' });
   firestore.commit.mockResolvedValue(undefined);
   firestore.updateDoc.mockResolvedValue(undefined);
+  firestore.getDoc.mockResolvedValue({ exists: () => true, data: () => aula() });
   dadosAtuais([]);
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -86,9 +88,12 @@ describe('gravação de aulas e importação', () => {
     expect(firestore.updateDoc).not.toHaveBeenCalled();
   });
 
-  it('marca edição como manual', async () => {
+  it('registra quem editou e os professores antes e depois junto com a edição', async () => {
     await sessao().updateAula('a', { instrutor: 'Alterado' });
-    expect(firestore.updateDoc).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ modificadoManualmente: true }));
+    expect(firestore.atualizar).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ modificadoManualmente: true }));
+    expect(firestore.inserir).toHaveBeenCalledWith(expect.objectContaining({ path: 'porto/dados/logs/nova' }),
+      expect.objectContaining({ actorEmail: 'gestor@senai.br', antes: expect.objectContaining({ instrutor: 'Professor' }),
+        depois: expect.objectContaining({ instrutor: 'Alterado' }) }));
   });
 
   it.each([undefined, '', '   ', 'Observação do gestor'])('aceita aprovação com observação opcional: %s', async observacao => {
