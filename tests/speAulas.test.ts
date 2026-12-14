@@ -77,7 +77,8 @@ describe('planilha depois do robô', () => {
 });
 
 const fs = vi.hoisted(() => ({ consultas: [] as any[], docsIso: [] as any[], docsData: [] as any[], ops: [] as any[], commit: vi.fn() }));
-vi.mock('firebase-admin', () => {
+vi.mock('firebase-admin/app', () => ({ getApps: () => [{}], initializeApp: () => {}, cert: () => ({}) }));
+vi.mock('firebase-admin/firestore', () => {
   const colecao = (nome: string): any => ({
     doc: (id = 'novo') => ({ id, nome, collection: colecao }),
     where: (campo: string, _op: string, valor: string) => ({ get: async () => {
@@ -85,11 +86,11 @@ vi.mock('firebase-admin', () => {
       return { docs: campo === 'dataIso' ? fs.docsIso : fs.docsData };
     } }),
   });
-  const firestore = Object.assign(() => ({
+  const getFirestore = () => ({
     collection: colecao,
     batch: () => ({ delete: (ref: any) => fs.ops.push(['delete', ref.id]), set: (ref: any, dados: any) => fs.ops.push(['set', ref.nome, dados]), commit: fs.commit }),
-  }), { FieldValue: { serverTimestamp: () => 'agora' } });
-  return { default: { apps: [{}], firestore, credential: { cert: () => ({}) }, initializeApp: () => {} } };
+  });
+  return { getFirestore, FieldValue: { serverTimestamp: () => 'agora' } };
 });
 import handler from '../api/spe-aulas.js';
 

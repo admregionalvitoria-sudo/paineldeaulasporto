@@ -1,10 +1,10 @@
 // Recebe do robô as aulas do dia tiradas do SPE e troca as aulas daquele dia no painel.
 // Protegido pela chave SPE_ROBO_CHAVE (variável de ambiente na Vercel). Sem aulas no lote, nada muda:
 // a planilha importada continua valendo.
-import admin from 'firebase-admin';
+// Imports modulares: na Vercel, o import padrão do firebase-admin 14 não traz `credential`.
+import { cert, getApps, initializeApp } from 'firebase-admin/app';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { ErroLote, chaveConfere, isoParaBR, montarAulas, planejarSubstituicaoDia, validarLote } from '../lib/speAulas.mjs';
-
-const firebaseAdmin = admin.default || admin;
 
 class ErroCredencial extends Error {}
 
@@ -12,7 +12,7 @@ class ErroCredencial extends Error {}
 function firestore() {
   const chave = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
   if (!chave) return null;
-  if (!firebaseAdmin.apps?.length) {
+  if (!getApps().length) {
     let conta;
     try { conta = JSON.parse(chave.trim().replace(/^'([\s\S]*)'$/, '$1')); }
     catch { throw new ErroCredencial('FIREBASE_SERVICE_ACCOUNT_KEY não é um JSON válido: cole o conteúdo inteiro do arquivo .json, de { até }.'); }
@@ -22,8 +22,8 @@ function firestore() {
     // Ao colar no painel da Vercel, as quebras da chave privada costumam virar "\n" literal.
     conta = { ...conta, private_key: String(conta.private_key).replace(/\\n/g, '\n') };
     try {
-      firebaseAdmin.initializeApp({
-        credential: firebaseAdmin.credential.cert(conta),
+      initializeApp({
+        credential: cert(conta),
         projectId: process.env.VITE_FIREBASE_PROJECT_ID || conta.project_id || 'paineldeaulas-e34da',
       });
     } catch (erro) {
@@ -32,7 +32,7 @@ function firestore() {
       throw new ErroCredencial(`A conta de serviço foi recusada pelo Firebase: ${motivo}`);
     }
   }
-  return firebaseAdmin.firestore();
+  return getFirestore();
 }
 
 export default async function handler(req, res) {
@@ -80,7 +80,7 @@ export default async function handler(req, res) {
     const docs = new Map([...porIso.docs, ...porData.docs].map(d => [d.id, d]));
     const plano = planejarSubstituicaoDia([...docs.values()].map(d => ({ ...d.data(), id: d.id })), novas);
 
-    const agora = firebaseAdmin.firestore.FieldValue.serverTimestamp();
+    const agora = FieldValue.serverTimestamp();
     const lote1 = db.batch();
     plano.excluirIds.forEach(id => lote1.delete(aulas.doc(id)));
     plano.inserir.forEach(aula => lote1.set(aulas.doc(), { ...aula, criadaEm: agora }));

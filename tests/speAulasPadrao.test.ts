@@ -44,7 +44,8 @@ describe('credencial do Firestore', () => {
     ['JSON sem conta de serviço', '{"project_id":"x"}', 'não é uma conta de serviço'],
   ])('%s: 503 explicando o que corrigir, sem mostrar o valor', async (_nome, valor, esperado) => {
     vi.resetModules();
-    vi.doMock('firebase-admin', () => ({ default: { apps: [], initializeApp: vi.fn(), credential: { cert: vi.fn() }, firestore: vi.fn() } }));
+    vi.doMock('firebase-admin/app', () => ({ getApps: () => [], initializeApp: vi.fn(), cert: vi.fn() }));
+    vi.doMock('firebase-admin/firestore', () => ({ getFirestore: vi.fn(), FieldValue: {} }));
     const { default: handler } = await import('../api/spe-aulas.js');
     const { hojeEmVitoria } = await import('../lib/speAulas.mjs');
     process.env.SPE_ROBO_CHAVE = 'k'.repeat(40);
@@ -56,6 +57,28 @@ describe('credencial do Firestore', () => {
     expect(res.status).toHaveBeenCalledWith(503);
     expect(res.json.mock.calls[0][0].error).toContain(esperado);
     expect(JSON.stringify(res.json.mock.calls)).not.toContain(valor === 'abc' ? '"abc"' : 'project_id');
-    vi.doUnmock('firebase-admin');
+    vi.doUnmock('firebase-admin/app');
+    vi.doUnmock('firebase-admin/firestore');
+  });
+});
+
+describe('chave privada colada na Vercel', () => {
+  it('converte "\n" literal em quebra de linha antes de entregar ao Firebase', async () => {
+    vi.resetModules();
+    const cert = vi.fn(() => ({}));
+    vi.doMock('firebase-admin/app', () => ({ getApps: () => [], initializeApp: vi.fn(), cert }));
+    vi.doMock('firebase-admin/firestore', () => ({ getFirestore: () => ({ collection: () => { throw Object.assign(new Error('x'), { code: 'PERMISSION_DENIED' }); } }), FieldValue: { serverTimestamp: () => 0 } }));
+    const { default: handler } = await import('../api/spe-aulas.js');
+    const { hojeEmVitoria } = await import('../lib/speAulas.mjs');
+    process.env.SPE_ROBO_CHAVE = 'k'.repeat(40);
+    process.env.FIREBASE_SERVICE_ACCOUNT_KEY = JSON.stringify({ type: 'service_account', client_email: 'a@b', private_key: 'LINHA1\nLINHA2' });
+    const hoje = hojeEmVitoria();
+    const res = { setHeader: vi.fn(), status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis() };
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await handler({ method: 'POST', headers: { authorization: `Bearer ${'k'.repeat(40)}` },
+      body: { data: hoje, linhas: [linha({ data: hoje.split('-').reverse().join('/') })] } }, res);
+    expect(cert).toHaveBeenCalledWith(expect.objectContaining({ private_key: 'LINHA1\nLINHA2' }));
+    expect(res.json).toHaveBeenCalledWith({ error: 'Falha ao gravar as aulas (PERMISSION_DENIED).' });
+    vi.doUnmock('firebase-admin/app'); vi.doUnmock('firebase-admin/firestore');
   });
 });
