@@ -72,7 +72,7 @@ export default async function handler(req, res) {
 
     try {
       // 1. Criar Usuário no Firebase Auth
-      const userRecord = await (await authAdmin()).createUser({
+      const userRecord = await getAuth().createUser({
         email,
         password,
         displayName: nome
@@ -118,7 +118,7 @@ export default async function handler(req, res) {
 
       if (typeof ativo === 'boolean') {
         try {
-          await (await authAdmin()).updateUser(uid, { disabled: !ativo });
+          await getAuth().updateUser(uid, { disabled: !ativo });
         } catch (authErr) {
           console.warn("Aviso ao atualizar status no Firebase Auth:", authErr.message);
         }
@@ -147,7 +147,7 @@ export default async function handler(req, res) {
 
       // 2. Remover do Firebase Auth se existir
       try {
-        await (await authAdmin()).deleteUser(uid);
+        await getAuth().deleteUser(uid);
       } catch (authErr) {
         console.warn("Aviso ao deletar usuário do Firebase Auth:", authErr.message);
       }
