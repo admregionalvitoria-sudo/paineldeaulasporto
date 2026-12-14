@@ -1,17 +1,17 @@
 # Robô SPE → Painel de Aulas
 
-Todo dia o robô abre o SPE com o seu login, lê o "Horário Geral da Unidade" e manda as aulas do dia para o painel.
+O robô abre o SPE com o seu login, lê o "Horário Geral da Unidade" e manda as aulas do dia inteiro para o painel de uma vez (manhã, tarde, noite e integral).
 Se ele não conseguir (sem internet, sessão expirada, SPE fora do ar), não manda nada e **a planilha que você sobe continua valendo**.
 
 ## 1. Instalar (uma vez)
 
-Precisa do Node.js 20 ou mais novo (https://nodejs.org). Na pasta do robô:
+**Jeito fácil (Windows): dê dois cliques em instalar.bat** na pasta do robô.
 
-```
-npm install
-```
+O instalador confere o Node.js e abre o Bloco de Notas se precisar criar o arquivo `.env`. Preencha os dados da seção 2, salve e feche o editor. Depois ele instala o que o robô precisa, orienta o login no SPE e mostra as aulas encontradas. Se você configurou o Telegram, ele também envia um aviso de teste.
 
-Se o servidor não tiver Edge nem Chrome, rode também `npm run instalar-navegador`.
+Ao final, ele agenda a execução das 6h e pergunta se você quer enviar as aulas ao painel agora.
+
+**Jeito manual:** instale o Node.js 20 ou mais novo ([site do Node.js](https://nodejs.org)). Na pasta do robô, rode `npm install`. Se o computador estiver sem Edge e sem Chrome, rode também `npm run instalar-navegador`. Siga as seções abaixo para configurar, entrar no SPE e testar.
 
 ## 2. Configurar
 
@@ -50,22 +50,16 @@ Os avisos automáticos valem só para a sincronização. Se ela falhar, o robô 
 
 ## 5. Agendar
 
-Rodar três vezes por dia deixa o painel em dia com mudanças feitas no SPE ao longo do dia.
+O robô roda uma vez por dia, de segunda a sexta, às **06:00**. O computador precisa estar ligado nesse horário.
 
-**Windows** (Prompt de Comando, dentro da pasta do robô):
+**Windows:** o `instalar.bat` já cria a tarefa **Robo SPE - Painel de Aulas**. Deixe conectada ao Windows a conta que fez a instalação, pois é ela que usa o login salvo do SPE. Para antecipar uma execução, digite `schtasks /Run /TN "Robo SPE - Painel de Aulas"` no Prompt de Comando. Para cancelar o agendamento, dê dois cliques em `desinstalar.bat`.
 
-```
-schtasks /Create /TN "Robo SPE 06h" /SC DAILY /ST 06:00 /TR "cmd /c cd /d \"%CD%\" && node robo.mjs"
-schtasks /Create /TN "Robo SPE 11h30" /SC DAILY /ST 11:30 /TR "cmd /c cd /d \"%CD%\" && node robo.mjs"
-schtasks /Create /TN "Robo SPE 17h30" /SC DAILY /ST 17:30 /TR "cmd /c cd /d \"%CD%\" && node robo.mjs"
-```
+Se você já usava o agendamento do guia anterior, desative as tarefas antigas do robô no Agendador de Tarefas do Windows para evitar execuções extras.
 
-**Linux** (`crontab -e`, troque o caminho):
+**Linux** (abra `crontab -e`, substitua as entradas antigas do robô pela linha abaixo e ajuste o caminho):
 
 ```
-0 6 * * *   cd /caminho/robo-spe && node robo.mjs
-30 11 * * * cd /caminho/robo-spe && node robo.mjs
-30 17 * * * cd /caminho/robo-spe && node robo.mjs
+0 6 * * 1-5 cd /caminho/robo-spe && node robo.mjs
 ```
 
 O histórico de cada execução fica em `robo.log`.

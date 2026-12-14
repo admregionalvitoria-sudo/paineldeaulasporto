@@ -16,3 +16,8 @@ Registre só o que foi executado de verdade: comando, resultado e data. Nunca ma
 | 2026-12-14 | Aviso de teste no Telegram | `node robo.mjs --testar-telegram` | saída 0; mensagem recebida no bot |
 | 2026-12-14 | Falha avisa uma vez, repetida não reenvia, volta avisa | `PERFIL=<vazio> node robo.mjs` 2x, depois `node robo.mjs` | saídas 2, 2, 0; no Telegram: 1 aviso de falha e 1 "voltou a funcionar" |
 | 2026-12-14 | Saída depois do aviso no Windows | `node robo.mjs` com recuperação | antes: crash do Node (127) com process.exit; depois de usar process.exitCode: 0 |
+| 2026-12-14 | Gravação em produção (porto-gold-two.vercel.app) | `node robo.mjs` | antes: 503 "reading 'cert'" (import padrão do firebase-admin 14 sem credential); depois dos imports modulares: 11 aulas gravadas, 1 ajuste manual mantido |
+| 2026-12-14 | Padrão do painel nas aulas do SPE | `npx vitest run` | 31 arquivos de teste, 331 testes; sala/UC/turno/identidade iguais aos da planilha; gerado em dia |
+| 2026-12-14 | robo.bat como o agendador | `cmd /c robo.bat` | saída 0; segunda execução substitui as mesmas 11 aulas (sem duplicar) |
+| 2026-12-14 | Agendamento seg–sex 06:00 (tarefa de teste, apagada depois) | `schtasks /Create … /D MON,TUE,WED,THU,FRI /ST 06:00 /IT` | criada; próxima execução 15/12/2026 06:00; caminho com espaços ok |
+| 2026-12-14 | Não verificado | instalar.bat completo num servidor limpo | depende do servidor do usuário |
