@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn(), enviar: vi.fn(), rest: vi.fn(), autorizar: vi.fn() }));
-vi.mock('firebase-admin', () => ({ default: { default: {
-  apps: [{}],
-  firestore: Object.assign(() => ({ doc: () => ({ get: mocks.get, update: mocks.update }) }),
-    { FieldValue: { serverTimestamp: () => 'timestamp' } })
-} } }));
+const mocks = vi.hoisted(() => ({
+  get: vi.fn(), update: vi.fn(), enviar: vi.fn(), rest: vi.fn(), autorizar: vi.fn(),
+  getApps: vi.fn(), initializeApp: vi.fn(), cert: vi.fn(),
+}));
+vi.mock('firebase-admin', () => ({ default: {} }));
+vi.mock('firebase-admin/app', () => ({ getApps: mocks.getApps, initializeApp: mocks.initializeApp, cert: mocks.cert }));
+vi.mock('firebase-admin/firestore', () => ({
+  getFirestore: () => ({ doc: () => ({ get: mocks.get, update: mocks.update }) }),
+  FieldValue: { serverTimestamp: () => 'timestamp' },
+}));
 vi.mock('../lib/autenticacaoApi.mjs', async importOriginal => ({ ...await importOriginal<typeof import('../lib/autenticacaoApi.mjs')>(), verificarUsuario: mocks.autorizar }));
 vi.mock('../lib/agendamentoSheets.mjs', () => ({ enviarParaPlanilha: mocks.enviar }));
 vi.mock('../lib/agendamentoFirestore.mjs', async importOriginal => ({
@@ -18,11 +22,15 @@ function resposta() {
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.getApps.mockReturnValue([{}]);
   mocks.get.mockResolvedValue({ exists: true, data: () => ({ solicitante: 'Do Firestore' }) });
   mocks.update.mockResolvedValue(undefined);
   mocks.enviar.mockResolvedValue({ ok: true, linha: 2 });
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
 
 describe('endpoint da planilha', () => {
   const dados = { solicitante: ' Maria\u0000 ', emailSolicitante: ' maria@example.com ',
@@ -101,11 +109,29 @@ describe('endpoint da planilha', () => {
     expect(mocks.update).toHaveBeenCalledWith({ planilhaSyncErro: null, planilhaSyncEm: 'timestamp' });
     expect(res.status).toHaveBeenCalledWith(200);
   });
+  it('sincroniza via SDK modular com a chave normalizada e o projeto configurado no ambiente', async () => {
+    mocks.getApps.mockReturnValue([]);
+    mocks.cert.mockReturnValue('credencial');
+    vi.stubEnv('VITE_FIREBASE_PROJECT_ID', 'projeto-ambiente');
+    vi.stubEnv('FIREBASE_SERVICE_ACCOUNT_KEY', JSON.stringify({ project_id: 'projeto-conta', private_key: 'a\\nb\\nc' }));
+    const res = resposta();
+    await handler({ method: 'POST', body: { agendamentoId: 'abc123' } }, res);
+
+    expect(mocks.cert).toHaveBeenCalledWith({ project_id: 'projeto-conta', private_key: 'a\nb\nc' });
+    expect(mocks.initializeApp).toHaveBeenCalledWith({ credential: 'credencial', projectId: 'projeto-ambiente' });
+    expect(mocks.enviar).toHaveBeenCalledWith('abc123', { solicitante: 'Do Firestore' });
+    expect(mocks.update).toHaveBeenCalledWith({ planilhaSyncErro: null, planilhaSyncEm: 'timestamp' });
+    expect(mocks.rest).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
   it('usa REST sem tentar atualizar com Admin quando falta credencial', async () => {
+    mocks.getApps.mockReturnValue([]);
+    vi.stubEnv('FIREBASE_SERVICE_ACCOUNT_KEY', undefined);
     mocks.get.mockRejectedValue(new Error('Could not load the default credentials.'));
     mocks.rest.mockResolvedValue({ solicitante: 'Via REST' });
     const res = resposta();
     await handler({ method: 'POST', body: { agendamentoId: 'abc123' } }, res);
+    expect(mocks.cert).not.toHaveBeenCalled();
     expect(mocks.rest).toHaveBeenCalledWith('abc123');
     expect(mocks.enviar).toHaveBeenCalledWith('abc123', { solicitante: 'Via REST' });
     expect(mocks.update).not.toHaveBeenCalled();

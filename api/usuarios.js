@@ -1,31 +1,25 @@
+import { cert, getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { verificarUsuario, PAPEIS_VALIDOS } from '../lib/autenticacaoApi.mjs';
-import admin from 'firebase-admin';
 
-function getAdminApp() {
-  const firebaseAdmin = admin.default || admin;
-  if (!firebaseAdmin.apps || firebaseAdmin.apps.length === 0) {
-    try {
-      const serviceAccountVar = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
-      if (serviceAccountVar) {
-        const serviceAccount = typeof serviceAccountVar === 'string' ? JSON.parse(serviceAccountVar) : serviceAccountVar;
-        firebaseAdmin.initializeApp({
-          credential: firebaseAdmin.credential.cert(serviceAccount),
-          projectId: process.env.VITE_FIREBASE_PROJECT_ID || 'paineldeaulas-e34da'
-        });
-      } else {
-        firebaseAdmin.initializeApp({
-          projectId: process.env.VITE_FIREBASE_PROJECT_ID || 'paineldeaulas-e34da'
-        });
-      }
-    } catch (e) {
-      console.warn("Aviso ao inicializar Firebase Admin SDK:", e.message);
-    }
+function inicializarAdmin() {
+  if (getApps().length) return;
+  try {
+    const chave = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+    const conta = chave ? JSON.parse(chave) : undefined;
+    if (conta?.private_key) conta.private_key = conta.private_key.replace(/\\n/g, '\n');
+    initializeApp({
+      ...(chave ? { credential: cert(conta) } : {}),
+      projectId: process.env.VITE_FIREBASE_PROJECT_ID || conta?.project_id || 'paineldeaulas-e34da',
+    });
+  } catch (e) {
+    console.warn("Aviso ao inicializar Firebase Admin SDK:", e.message);
   }
-  return firebaseAdmin;
 }
 
 export default async function handler(req, res) {
-  const firebaseAdmin = getAdminApp();
+  inicializarAdmin();
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
@@ -39,7 +33,7 @@ export default async function handler(req, res) {
   catch (err) { return res.status(err.status || 401).json({ error: 'Autenticação ou permissão insuficiente.' }); }
   const callerUid = caller.uid;
   const callerEmail = caller.email;
-  const db = firebaseAdmin.firestore();
+  const db = getFirestore();
 
   if (['POST', 'PUT'].includes(req.method)) {
     const role = req.body?.role;
@@ -78,7 +72,7 @@ export default async function handler(req, res) {
 
     try {
       // 1. Criar Usuário no Firebase Auth
-      const userRecord = await firebaseAdmin.auth().createUser({
+      const userRecord = await getAuth().createUser({
         email,
         password,
         displayName: nome
@@ -91,7 +85,7 @@ export default async function handler(req, res) {
         role,
         ativo: true,
         criadoPor: callerEmail,
-        criadoEm: firebaseAdmin.firestore.FieldValue.serverTimestamp()
+        criadoEm: FieldValue.serverTimestamp()
       });
 
       return res.status(201).json({ 
@@ -118,13 +112,13 @@ export default async function handler(req, res) {
       const updates = {};
       if (typeof ativo === 'boolean') updates.ativo = ativo;
       if (role) updates.role = role;
-      updates.atualizadoEm = firebaseAdmin.firestore.FieldValue.serverTimestamp();
+      updates.atualizadoEm = FieldValue.serverTimestamp();
 
       await db.collection('porto').doc('dados').collection('usuarios').doc(uid).update(updates);
 
       if (typeof ativo === 'boolean') {
         try {
-          await firebaseAdmin.auth().updateUser(uid, { disabled: !ativo });
+          await getAuth().updateUser(uid, { disabled: !ativo });
         } catch (authErr) {
           console.warn("Aviso ao atualizar status no Firebase Auth:", authErr.message);
         }
@@ -153,7 +147,7 @@ export default async function handler(req, res) {
 
       // 2. Remover do Firebase Auth se existir
       try {
-        await firebaseAdmin.auth().deleteUser(uid);
+        await getAuth().deleteUser(uid);
       } catch (authErr) {
         console.warn("Aviso ao deletar usuário do Firebase Auth:", authErr.message);
       }
