@@ -19,13 +19,17 @@ function firestore() {
     if (conta?.type !== 'service_account' || !conta.private_key || !conta.client_email) {
       throw new ErroCredencial('FIREBASE_SERVICE_ACCOUNT_KEY não é uma conta de serviço do Firebase (faltam type, private_key ou client_email).');
     }
+    // Ao colar no painel da Vercel, as quebras da chave privada costumam virar "\n" literal.
+    conta = { ...conta, private_key: String(conta.private_key).replace(/\\n/g, '\n') };
     try {
       firebaseAdmin.initializeApp({
         credential: firebaseAdmin.credential.cert(conta),
         projectId: process.env.VITE_FIREBASE_PROJECT_ID || conta.project_id || 'paineldeaulas-e34da',
       });
     } catch (erro) {
-      throw new ErroCredencial(`A conta de serviço foi recusada pelo Firebase (${erro?.code || 'formato inválido'}).`);
+      // A mensagem do Firebase descreve o problema (ex.: PEM inválido) sem repetir a chave.
+      const motivo = String(erro?.message || erro?.code || 'formato inválido').replace(/-----BEGIN[\s\S]*/, '').slice(0, 160);
+      throw new ErroCredencial(`A conta de serviço foi recusada pelo Firebase: ${motivo}`);
     }
   }
   return firebaseAdmin.firestore();

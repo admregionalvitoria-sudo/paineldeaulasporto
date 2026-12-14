@@ -33,7 +33,8 @@ describe('aulas do SPE no padrão do painel', () => {
     execFileSync(process.execPath, [join('node_modules', 'esbuild', 'bin', 'esbuild'), 'lib/padraoAulas.ts', '--bundle',
       '--format=esm', '--platform=neutral', `--outfile=${saida}`,
       '--banner:js=// GERADO por npm run gerar:padrao a partir de lib/padraoAulas.ts. Não edite à mão.'], { stdio: 'pipe' });
-    expect(readFileSync('lib/padraoAulas.gerado.mjs', 'utf8'), 'rode npm run gerar:padrao').toBe(readFileSync(saida, 'utf8'));
+    const lf = (t: string) => t.replace(/\r\n/g, '\n'); // o Git no Windows pode trocar o fim de linha
+    expect(lf(readFileSync('lib/padraoAulas.gerado.mjs', 'utf8')), 'rode npm run gerar:padrao').toBe(lf(readFileSync(saida, 'utf8')));
   });
 });
 
