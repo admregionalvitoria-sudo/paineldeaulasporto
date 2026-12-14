@@ -1,9 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CODIGO, diasParaBuscar, escolherConta, extrairAulas, lerEnv, montarConfig, pareceLogin, semAcento } from '../lib/spe.mjs';
+import { fileURLToPath } from 'node:url';
+import { CODIGO, deveAvisar, diasParaBuscar, escolherConta, extrairAulas, lerEnv, montarConfig, pareceLogin, semAcento, textoFalha, textoRecuperacao } from '../lib/spe.mjs';
+import { avisarResultado, enviarTelegram } from '../lib/telegram.mjs';
+
+function pastaTemporaria(t) {
+  const pasta = mkdtempSync(fileURLToPath(new URL('./temporario-', import.meta.url)));
+  t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  return pasta;
+}
 
 const HTML = ` <tr>
                     <td   > X2</td>
@@ -55,9 +62,9 @@ test('hoje é calculado no fuso de Vitória', () => {
   assert.deepEqual(diasParaBuscar(3, new Date('2026-12-31T12:00:00Z')), ['2026-12-31', '2027-01-01', '2027-01-02']);
 });
 
-test('lê o .env e o sistema vence', () => {
-  const pasta = mkdtempSync(join(tmpdir(), 'robo-spe-'));
-  const arquivo = join(pasta, '.env');
+test('lê o .env e o sistema vence', t => {
+  const pasta = pastaTemporaria(t);
+  const arquivo = join(pasta, 'config-teste');
   writeFileSync(arquivo, '# comentário\nPAINEL_URL=https://painel.exemplo/  \nSPE_ROBO_CHAVE="' + 'a'.repeat(40) + '"\nDIAS=2 # dois dias\n');
   const env = lerEnv(arquivo);
   const config = montarConfig(env, { DIAS: '3' });
@@ -72,6 +79,98 @@ test('lê o .env e o sistema vence', () => {
 test('configuração incompleta sai com o código de configuração', () => {
   assert.throws(() => montarConfig({ PAINEL_URL: 'painel', SPE_ROBO_CHAVE: 'curta', DIAS: '9', NAVEGADOR: 'firefox' }, {}),
     e => e.codigo === CODIGO.CONFIG && /PAINEL_URL.*SPE_ROBO_CHAVE.*DIAS.*NAVEGADOR/.test(e.message));
+});
+
+const painel = { PAINEL_URL: 'https://painel.exemplo', SPE_ROBO_CHAVE: 'a'.repeat(32) };
+const token = '123456:abc_DEF-123';
+const telegram = { token, chatId: '-123456' };
+
+test('Telegram é opcional e aceita IDs numéricos positivos e negativos', () => {
+  assert.equal(montarConfig(painel, {}).telegram, null);
+  const arquivo = { ...painel, TELEGRAM_BOT_TOKEN: token, TELEGRAM_CHAT_ID: '123456' };
+  assert.equal(montarConfig(arquivo, {}).telegram.chatId, '123456');
+  assert.deepEqual(montarConfig(arquivo, { TELEGRAM_CHAT_ID: '-123456' }).telegram, telegram);
+});
+
+test('variáveis do Telegram ausentes ou inválidas indicam qual corrigir sem expor o token', () => {
+  for (const [valor, chat, nome] of [
+    ['', '123', 'TELEGRAM_BOT_TOKEN'], [token, '', 'TELEGRAM_CHAT_ID'],
+    ['abc:segredo', '123', 'TELEGRAM_BOT_TOKEN'], ['123:abc/def', '123', 'TELEGRAM_BOT_TOKEN'],
+    [token, '@dono', 'TELEGRAM_CHAT_ID'], [token, '12.3', 'TELEGRAM_CHAT_ID'],
+  ]) {
+    assert.throws(() => montarConfig({ ...painel, TELEGRAM_BOT_TOKEN: valor, TELEGRAM_CHAT_ID: chat }, {}),
+      e => e.codigo === CODIGO.CONFIG && e.message.includes(nome) && (!valor || !e.message.includes(valor)));
+  }
+});
+
+test('texto de falha usa a hora de Vitória e a orientação de cada código', () => {
+  const agora = new Date('2026-12-15T02:30:00Z');
+  for (const [codigo, orientacao] of [
+    [1, 'Tento de novo no próximo horário. Se repetir, veja o robo.log.'],
+    [2, 'Entre de novo: npm run login no servidor.'],
+    [3, 'Confira o .env do robô e a chave na Vercel.'],
+  ]) {
+    const texto = textoFalha({ codigo, mensagem: 'Erro de teste.' }, agora);
+    assert.deepEqual(texto.split('\n'), ['⚠️ Robô SPE não atualizou o painel',
+      `Quando: ${agora.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}`, 'Motivo: Erro de teste.',
+      `O que fazer: ${orientacao}`, 'Enquanto isso, o painel usa a planilha.']);
+    assert.match(texto, /14\/12\/2026.*23:30:00/);
+  }
+  const resumo = '14/12/2026: 11 aulas do SPE no painel';
+  assert.equal(textoRecuperacao(resumo), `✅ Robô SPE voltou a funcionar\n${resumo}`);
+});
+
+test('reenvia conforme a mensagem da última falha avisada e o intervalo de 6 horas', () => {
+  const falha = { codigo: 1, mensagem: 'Sem rede.' };
+  const estado = { ...falha, em: '2026-12-14T10:00:00Z' };
+  const antes = new Date('2026-12-14T15:59:59.999Z');
+  assert.equal(deveAvisar(null, falha, antes), true);
+  assert.equal(deveAvisar(estado, { ...falha, codigo: 3 }, antes), false);
+  assert.equal(deveAvisar(estado, falha, new Date('2026-12-14T16:00:00Z')), true);
+  assert.equal(deveAvisar(estado, falha, new Date('2026-12-15T10:00:00Z')), true);
+  assert.equal(deveAvisar(estado, { ...falha, mensagem: 'Outra falha.' }, antes), true);
+});
+
+test('guarda só a falha aceita pelo Telegram e confirma a recuperação uma vez', async t => {
+  const caminho = join(pastaTemporaria(t), 'estado.json');
+  const falha = { codigo: 2, mensagem: 'Sessão expirada.' };
+  const resumo = '14/12/2026: 11 aulas do SPE no painel';
+  let aceitar = false;
+  const envios = [];
+  t.mock.method(globalThis, 'fetch', async (url, opcoes) => {
+    assert.equal(url, `https://api.telegram.org/bot${token}/sendMessage`);
+    assert.equal(opcoes.method, 'POST');
+    const corpo = JSON.parse(opcoes.body);
+    assert.deepEqual(corpo, { chat_id: telegram.chatId, text: corpo.text, disable_web_page_preview: true });
+    envios.push(corpo.text);
+    return Response.json({ ok: aceitar });
+  });
+
+  await avisarResultado(telegram, caminho, null, resumo);
+  assert.equal(envios.length, 0);
+  await assert.rejects(avisarResultado(telegram, caminho, falha), /recusada/);
+  assert.equal(envios.length, 2);
+  assert.equal(existsSync(caminho), false);
+  aceitar = true;
+  await Promise.all([avisarResultado(telegram, caminho, falha), avisarResultado(telegram, caminho, falha)]);
+  const estado = JSON.parse(readFileSync(caminho, 'utf8'));
+  assert.deepEqual(estado, { ...falha, em: new Date(estado.em).toISOString() });
+  await avisarResultado(telegram, caminho, falha);
+  assert.equal(envios.length, 3);
+  aceitar = false;
+  await assert.rejects(avisarResultado(telegram, caminho, null, resumo), /recusada/);
+  assert.equal(existsSync(caminho), true);
+  aceitar = true;
+  await Promise.all([avisarResultado(telegram, caminho, null, resumo), avisarResultado(telegram, caminho, null, resumo)]);
+  assert.equal(existsSync(caminho), false);
+  assert.equal(envios.length, 6);
+  assert.equal(envios.at(-1), textoRecuperacao(resumo));
+});
+
+test('erro de rede do Telegram esconde o token mesmo se o fetch incluir a URL', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', url => { throw new Error(url); });
+  await assert.rejects(enviarTelegram(telegram, 'Teste'), e => /comunicação/.test(e.message) && !e.message.includes(token));
+  assert.equal(fetch.mock.callCount(), 2);
 });
 
 test('compara unidade sem acento nem caixa', () => {

@@ -2,21 +2,23 @@
 // Robô SPE → Painel de Aulas.
 // Uso: node robo.mjs            busca as aulas e envia ao painel
 //      node robo.mjs --testar   busca e mostra, sem enviar
+//      node robo.mjs --testar-telegram   envia um aviso de teste
 //      node robo.mjs --login    abre a janela para entrar com Office 365 (uma vez)
 import { appendFileSync, existsSync, renameSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CODIGO, ErroRobo, diasParaBuscar, escolherConta, extrairAulas, lerEnv, montarConfig, paraBR, pareceLogin, semAcento } from './lib/spe.mjs';
+import { CODIGO, ErroRobo, diasParaBuscar, escolherConta, extrairAulas, lerEnv, montarConfig, montarTelegram, paraBR, pareceLogin, semAcento } from './lib/spe.mjs';
+import { avisarResultado, enviarTelegram } from './lib/telegram.mjs';
 
 const PASTA = dirname(fileURLToPath(import.meta.url));
 const SPE = 'https://spe.findes.org.br';
 const LOG = resolve(PASTA, 'robo.log');
-const modo = process.argv.includes('--login') ? 'login' : process.argv.includes('--testar') ? 'testar' : 'sincronizar';
+const modo = ['login', 'testar', 'testar-telegram'].find(m => process.argv.includes(`--${m}`)) || 'sincronizar';
 const esperar = ms => new Promise(r => setTimeout(r, ms));
 
-function registrar(mensagem) {
+function registrar(mensagem, mostrar = true) {
   const linha = `[${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}] ${mensagem}`;
-  console.log(linha);
+  if (mostrar) console.log(linha);
   try {
     if (existsSync(LOG) && statSync(LOG).size > 1024 * 1024) renameSync(LOG, `${LOG}.1`);
     appendFileSync(LOG, `${linha}\n`);
@@ -139,8 +141,7 @@ async function abrirNavegador(chromium, perfil, escolha, headless) {
   throw new ErroRobo(`Não consegui abrir nenhum navegador (${falhas.join(' | ')}). Instale o Edge ou o Chrome, ou rode "npm run instalar-navegador".`, CODIGO.CONFIG);
 }
 
-async function principal() {
-  const config = montarConfig(lerEnv(resolve(PASTA, '.env')), process.env);
+async function principal(config) {
   let chromium;
   try { ({ chromium } = await import('playwright')); }
   catch { throw new ErroRobo('Playwright não instalado. Rode "npm install" e "npm run instalar-navegador".', CODIGO.CONFIG); }
@@ -156,6 +157,7 @@ async function principal() {
       await esperar(3000);
       return;
     }
+    let resumoHoje;
     for (const dia of diasParaBuscar(config.dias)) {
       const linhas = await buscarDia(page, dia);
       if (modo === 'testar') {
@@ -164,16 +166,42 @@ async function principal() {
         continue;
       }
       const r = await enviar(config, dia, linhas);
-      registrar(r.alterado
+      const linha = r.alterado
         ? `${paraBR(dia)}: ${r.inseridas} aulas do SPE no painel (${r.removidas} substituídas, ${r.preservadas} ajustes manuais mantidos).`
-        : `${paraBR(dia)}: SPE sem aulas; o painel manteve a planilha.`);
+        : `${paraBR(dia)}: SPE sem aulas; o painel manteve a planilha.`;
+      registrar(linha);
+      resumoHoje ??= linha;
     }
+    return resumoHoje;
   } finally {
     await contexto.close().catch(() => {});
   }
 }
 
-principal().then(() => process.exit(CODIGO.OK)).catch(erro => {
-  registrar(`ERRO: ${erro.message}`);
-  process.exit(erro instanceof ErroRobo ? erro.codigo : CODIGO.ERRO);
-});
+async function executar() {
+  let telegram, falha, resumo;
+  try {
+    const arquivo = lerEnv(resolve(PASTA, '.env'));
+    // Um erro na configuração do painel também precisa chegar ao Telegram.
+    telegram = montarTelegram(arquivo);
+    if (modo === 'testar-telegram') {
+      if (!telegram) throw new ErroRobo('Preencha TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID no .env.', CODIGO.CONFIG);
+      await enviarTelegram(telegram, '🔔 Teste do Robô SPE: avisos chegando aqui.');
+      return CODIGO.OK;
+    }
+    resumo = await principal(montarConfig(arquivo));
+  } catch (erro) {
+    const codigo = erro instanceof ErroRobo ? erro.codigo : CODIGO.ERRO;
+    const mensagem = telegram ? erro.message.replaceAll(telegram.token, '[oculto]') : erro.message;
+    falha = { codigo, mensagem };
+    registrar(modo === 'testar-telegram' && codigo === CODIGO.ERRO
+      ? `Não consegui avisar no Telegram: ${mensagem}` : `ERRO: ${mensagem}`);
+  }
+  if (modo === 'sincronizar' && telegram) {
+    try { await avisarResultado(telegram, resolve(PASTA, 'estado.json'), falha, resumo); }
+    catch (erro) { registrar(`Não consegui avisar no Telegram: ${erro.message.replaceAll(telegram.token, '[oculto]')}`, false); }
+  }
+  return falha?.codigo ?? CODIGO.OK;
+}
+
+process.exit(await executar());

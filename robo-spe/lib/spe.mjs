@@ -22,8 +22,20 @@ export function lerEnv(caminho) {
   return valores;
 }
 
+export function montarTelegram(arquivo, ambiente = process.env) {
+  const token = (ambiente.TELEGRAM_BOT_TOKEN ?? arquivo.TELEGRAM_BOT_TOKEN ?? '').trim();
+  const chatId = (ambiente.TELEGRAM_CHAT_ID ?? arquivo.TELEGRAM_CHAT_ID ?? '').trim();
+  if (!token && !chatId) return null;
+  const invalidas = [];
+  if (!/^\d+:[A-Za-z0-9_-]+$/.test(token)) invalidas.push('TELEGRAM_BOT_TOKEN');
+  if (!/^-?\d+$/.test(chatId)) invalidas.push('TELEGRAM_CHAT_ID');
+  if (invalidas.length) throw new ErroRobo(`Confira no .env: ${invalidas.join(', ')}.`, CODIGO.CONFIG);
+  return { token, chatId };
+}
+
 /** Junta .env e variáveis do sistema (o sistema vence) e valida. */
 export function montarConfig(arquivo, ambiente = process.env) {
+  const telegram = montarTelegram(arquivo, ambiente);
   const v = nome => (ambiente[nome] ?? arquivo[nome] ?? '').trim();
   const faltando = [];
   const painel = v('PAINEL_URL').replace(/\/+$/, '');
@@ -35,7 +47,25 @@ export function montarConfig(arquivo, ambiente = process.env) {
   const navegador = (v('NAVEGADOR') || 'auto').toLowerCase();
   if (!['auto', 'msedge', 'chrome', 'chromium'].includes(navegador)) faltando.push('NAVEGADOR (auto, msedge, chrome ou chromium)');
   if (faltando.length) throw new ErroRobo(`Configuração incompleta no .env: ${faltando.join(', ')}.`, CODIGO.CONFIG);
-  return { painel, chave, dias, navegador, conta: v('SPE_CONTA'), unidade: v('SPE_UNIDADE') || 'SENAI PORTO', perfil: v('PERFIL') || './perfil' };
+  return { painel, chave, dias, navegador, telegram, conta: v('SPE_CONTA'), unidade: v('SPE_UNIDADE') || 'SENAI PORTO', perfil: v('PERFIL') || './perfil' };
+}
+
+const ORIENTACAO = {
+  [CODIGO.ERRO]: 'Tento de novo no próximo horário. Se repetir, veja o robo.log.',
+  [CODIGO.LOGIN]: 'Entre de novo: npm run login no servidor.',
+  [CODIGO.CONFIG]: 'Confira o .env do robô e a chave na Vercel.',
+};
+
+export function textoFalha({ codigo, mensagem }, agora) {
+  const quando = agora.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  return `⚠️ Robô SPE não atualizou o painel\nQuando: ${quando}\nMotivo: ${mensagem}\nO que fazer: ${ORIENTACAO[codigo]}\nEnquanto isso, o painel usa a planilha.`;
+}
+
+export const textoRecuperacao = resumo => `✅ Robô SPE voltou a funcionar\n${resumo}`;
+
+export function deveAvisar(estado, falha, agora) {
+  const ultima = Date.parse(estado?.em);
+  return estado?.mensagem !== falha.mensagem || !Number.isFinite(ultima) || agora - ultima >= 6 * 60 * 60_000;
 }
 
 /** Datas (AAAA-MM-DD) de hoje em diante no fuso de Vitória. */

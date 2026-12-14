@@ -8,6 +8,7 @@
   "scripts": {
     "login": "node robo.mjs --login",
     "testar": "node robo.mjs --testar",
+    "testar-telegram": "node robo.mjs --testar-telegram",
     "sincronizar": "node robo.mjs",
     "instalar-navegador": "playwright install chromium",
     "test": "node --test"

@@ -1,5 +1,9 @@
 .env
+!.env.exemplo
 perfil/
 node_modules/
 robo.log
 robo.log.1
+estado.json
+estado.json.trava
+estado.json.*.tmp

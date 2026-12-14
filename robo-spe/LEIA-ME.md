@@ -42,6 +42,12 @@ npm run testar
 
 Mostra as aulas encontradas sem enviar nada. Para enviar de verdade: `npm run sincronizar`.
 
+## Avisos no Telegram
+
+Para ativar os avisos, preencha no `.env` as duas variáveis: `TELEGRAM_BOT_TOKEN` com o token do bot e `TELEGRAM_CHAT_ID` com o ID numérico do chat onde quer receber as mensagens (pode ser negativo). Para um chat privado, abra a conversa com o bot e toque em **Iniciar**. Rode `npm run testar-telegram` e confira se chegou a mensagem de teste.
+
+Os avisos automáticos valem só para a sincronização. Se ela falhar, o robô manda o motivo e o que fazer. Enquanto o motivo continuar igual, repete o aviso no máximo uma vez a cada 6 horas. Quando a sincronização voltar a funcionar depois de uma falha avisada, envia uma única mensagem com o resumo do dia.
+
 ## 5. Agendar
 
 Rodar três vezes por dia deixa o painel em dia com mudanças feitas no SPE ao longo do dia.
