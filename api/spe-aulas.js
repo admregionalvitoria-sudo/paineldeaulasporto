@@ -6,14 +6,27 @@ import { ErroLote, chaveConfere, isoParaBR, montarAulas, planejarSubstituicaoDia
 
 const firebaseAdmin = admin.default || admin;
 
+class ErroCredencial extends Error {}
+
+/** Abre o Firestore com a conta de serviço; erros dizem o que corrigir, sem mostrar o segredo. */
 function firestore() {
   const chave = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
   if (!chave) return null;
   if (!firebaseAdmin.apps?.length) {
-    firebaseAdmin.initializeApp({
-      credential: firebaseAdmin.credential.cert(JSON.parse(chave)),
-      projectId: process.env.VITE_FIREBASE_PROJECT_ID || 'paineldeaulas-e34da',
-    });
+    let conta;
+    try { conta = JSON.parse(chave.trim().replace(/^'([\s\S]*)'$/, '$1')); }
+    catch { throw new ErroCredencial('FIREBASE_SERVICE_ACCOUNT_KEY não é um JSON válido: cole o conteúdo inteiro do arquivo .json, de { até }.'); }
+    if (conta?.type !== 'service_account' || !conta.private_key || !conta.client_email) {
+      throw new ErroCredencial('FIREBASE_SERVICE_ACCOUNT_KEY não é uma conta de serviço do Firebase (faltam type, private_key ou client_email).');
+    }
+    try {
+      firebaseAdmin.initializeApp({
+        credential: firebaseAdmin.credential.cert(conta),
+        projectId: process.env.VITE_FIREBASE_PROJECT_ID || conta.project_id || 'paineldeaulas-e34da',
+      });
+    } catch (erro) {
+      throw new ErroCredencial(`A conta de serviço foi recusada pelo Firebase (${erro?.code || 'formato inválido'}).`);
+    }
   }
   return firebaseAdmin.firestore();
 }
@@ -44,7 +57,12 @@ export default async function handler(req, res) {
       motivo: 'O SPE não trouxe aulas para o dia; a planilha continua valendo.' });
   }
 
-  const db = firestore();
+  let db;
+  try { db = firestore(); }
+  catch (erro) {
+    if (erro instanceof ErroCredencial) return res.status(503).json({ error: erro.message });
+    throw erro;
+  }
   if (!db) return res.status(503).json({ error: 'Credencial do Firestore não configurada no servidor.' });
 
   try {
@@ -77,6 +95,7 @@ export default async function handler(req, res) {
       removidas: plano.excluirIds.length, preservadas: plano.preservadas });
   } catch (erro) {
     console.error('Erro ao gravar aulas do SPE:', erro);
-    return res.status(500).json({ error: 'Falha ao gravar as aulas.' });
+    // O código do Firestore (ex.: PERMISSION_DENIED) ajuda a corrigir sem expor detalhes internos.
+    return res.status(500).json({ error: `Falha ao gravar as aulas${erro?.code ? ` (${erro.code})` : ''}.` });
   }
 }

@@ -9,7 +9,8 @@
     "start": "node dist/server.cjs",
     "lint": "tsc --noEmit",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "gerar:padrao": "esbuild lib/padraoAulas.ts --bundle --format=esm --platform=neutral --outfile=lib/padraoAulas.gerado.mjs --banner:js=\"// GERADO por npm run gerar:padrao a partir de lib/padraoAulas.ts. Não edite à mão.\""
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.0.0",
