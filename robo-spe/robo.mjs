@@ -204,4 +204,5 @@ async function executar() {
   return falha?.codigo ?? CODIGO.OK;
 }
 
-process.exit(await executar());
+// Sem process.exit(): no Windows ele derruba o Node se uma conexão ainda estiver fechando.
+process.exitCode = await executar();
