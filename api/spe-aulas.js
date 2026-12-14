@@ -4,7 +4,7 @@
 // Imports modulares: na Vercel, o import padrão do firebase-admin 14 não traz `credential`.
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
-import { ErroLote, chaveConfere, isoParaBR, montarAulas, planejarSubstituicaoDia, validarLote } from '../lib/speAulas.mjs';
+import { ErroLote, chaveConfere, isoParaBR, montarAulas, planejarSincronizacaoDia, validarLote } from '../lib/speAulas.mjs';
 
 class ErroCredencial extends Error {}
 
@@ -57,7 +57,7 @@ export default async function handler(req, res) {
 
   const novas = montarAulas(lote.linhas);
   if (!novas.length) {
-    return res.status(200).json({ ok: true, alterado: false, inseridas: 0, removidas: 0, preservadas: 0,
+    return res.status(200).json({ ok: true, alterado: false, igual: false, vazio: true, inseridas: 0, removidas: 0, mantidas: 0, preservadas: 0,
       motivo: 'O SPE não trouxe aulas para o dia; a planilha continua valendo.' });
   }
 
@@ -72,31 +72,29 @@ export default async function handler(req, res) {
   try {
     const base = db.collection('porto').doc('dados');
     const aulas = base.collection('aulas');
-    // Une as duas consultas para pegar também aulas antigas que ainda não têm `dataIso`.
-    const [porIso, porData] = await Promise.all([
-      aulas.where('dataIso', '==', lote.data).get(),
-      aulas.where('data', '==', isoParaBR(lote.data)).get(),
-    ]);
-    const docs = new Map([...porIso.docs, ...porData.docs].map(d => [d.id, d]));
-    const plano = planejarSubstituicaoDia([...docs.values()].map(d => ({ ...d.data(), id: d.id })), novas);
+    // Uma consulta só: todas as aulas já têm `dataIso` (o painel migrou e marca meta/sync.aulasDataIso).
+    const doDia = await aulas.where('dataIso', '==', lote.data).get();
+    const plano = planejarSincronizacaoDia(doDia.docs.map(d => ({ ...d.data(), id: d.id })), novas);
+    const resumo = { inseridas: plano.inserir.length, removidas: plano.excluirIds.length, mantidas: plano.mantidas, preservadas: plano.preservadas };
+    // Tudo igual ao SPE: nenhuma escrita, e o que veio da planilha continua valendo.
+    if (plano.igual) return res.status(200).json({ ok: true, alterado: false, igual: true, ...resumo });
 
     const agora = FieldValue.serverTimestamp();
     const lote1 = db.batch();
     plano.excluirIds.forEach(id => lote1.delete(aulas.doc(id)));
     plano.inserir.forEach(aula => lote1.set(aulas.doc(), { ...aula, criadaEm: agora }));
     lote1.set(base.collection('meta').doc('sync'), {
-      spe: { data: lote.data, aulas: plano.inserir.length, em: agora },
+      spe: { data: lote.data, inseridas: plano.inserir.length, removidas: plano.excluirIds.length, em: agora },
     }, { merge: true });
     lote1.set(base.collection('logs').doc(), {
       actorUid: 'robo-spe', actorEmail: '', actorNome: 'Robô SPE',
       acao: 'SINCRONIZAR_SPE', entidadeTipo: 'spe', entidadeId: lote.data,
-      detalhes: `${plano.inserir.length} aulas do SPE para ${isoParaBR(lote.data)}. ${plano.excluirIds.length} substituídas, ${plano.preservadas} ajustes manuais preservados.`,
+      detalhes: `SPE ${isoParaBR(lote.data)}: ${plano.inserir.length} aulas novas ou alteradas, ${plano.excluirIds.length} removidas, ${plano.mantidas} iguais mantidas, ${plano.preservadas} ajustes manuais preservados.`,
       antes: null, depois: null, timestamp: agora, dataHora: new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }),
     });
     await lote1.commit();
 
-    return res.status(200).json({ ok: true, alterado: true, inseridas: plano.inserir.length,
-      removidas: plano.excluirIds.length, preservadas: plano.preservadas });
+    return res.status(200).json({ ok: true, alterado: true, igual: false, ...resumo });
   } catch (erro) {
     console.error('Erro ao gravar aulas do SPE:', erro);
     // O código do Firestore (ex.: PERMISSION_DENIED) ajuda a corrigir sem expor detalhes internos.

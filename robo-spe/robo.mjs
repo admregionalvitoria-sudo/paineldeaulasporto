@@ -7,7 +7,7 @@
 import { appendFileSync, existsSync, renameSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CODIGO, ErroRobo, diasParaBuscar, escolherConta, extrairAulas, lerEnv, montarConfig, montarTelegram, paraBR, pareceLogin, semAcento } from './lib/spe.mjs';
+import { CODIGO, ErroRobo, diasParaBuscar, escolherConta, textoDia, extrairAulas, lerEnv, montarConfig, montarTelegram, paraBR, pareceLogin, semAcento } from './lib/spe.mjs';
 import { avisarResultado, enviarTelegram } from './lib/telegram.mjs';
 
 const PASTA = dirname(fileURLToPath(import.meta.url));
@@ -166,9 +166,7 @@ async function principal(config) {
         continue;
       }
       const r = await enviar(config, dia, linhas);
-      const linha = r.alterado
-        ? `${paraBR(dia)}: ${r.inseridas} aulas do SPE no painel (${r.removidas} substituídas, ${r.preservadas} ajustes manuais mantidos).`
-        : `${paraBR(dia)}: SPE sem aulas; o painel manteve a planilha.`;
+      const linha = textoDia(paraBR(dia), r);
       registrar(linha);
       resumoHoje ??= linha;
     }

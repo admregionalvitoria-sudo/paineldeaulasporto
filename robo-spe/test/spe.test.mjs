@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CODIGO, deveAvisar, diasParaBuscar, escolherConta, extrairAulas, lerEnv, montarConfig, pareceLogin, semAcento, textoFalha, textoRecuperacao } from '../lib/spe.mjs';
+import { CODIGO, deveAvisar, diasParaBuscar, escolherConta, extrairAulas, lerEnv, montarConfig, pareceLogin, semAcento, textoFalha, textoRecuperacao, textoResumo } from '../lib/spe.mjs';
 import { avisarResultado, enviarTelegram } from '../lib/telegram.mjs';
 
 function pastaTemporaria(t) {
@@ -131,7 +131,7 @@ test('reenvia conforme a mensagem da última falha avisada e o intervalo de 6 ho
   assert.equal(deveAvisar(estado, { ...falha, mensagem: 'Outra falha.' }, antes), true);
 });
 
-test('guarda só a falha aceita pelo Telegram e confirma a recuperação uma vez', async t => {
+test('guarda só a falha aceita pelo Telegram, confirma a recuperação uma vez e manda o resumo diário', async t => {
   const caminho = join(pastaTemporaria(t), 'estado.json');
   const falha = { codigo: 2, mensagem: 'Sessão expirada.' };
   const resumo = '14/12/2026: 11 aulas do SPE no painel';
@@ -146,25 +146,28 @@ test('guarda só a falha aceita pelo Telegram e confirma a recuperação uma vez
     return Response.json({ ok: aceitar });
   });
 
-  await avisarResultado(telegram, caminho, null, resumo);
-  assert.equal(envios.length, 0);
-  await assert.rejects(avisarResultado(telegram, caminho, falha), /recusada/);
+  // Sem falha anterior, o sucesso manda o resumo do dia (aqui recusado pelo Telegram: 2 tentativas).
+  await assert.rejects(avisarResultado(telegram, caminho, null, resumo), /recusada/);
   assert.equal(envios.length, 2);
+  assert.equal(envios.at(-1), textoResumo(resumo));
+  await assert.rejects(avisarResultado(telegram, caminho, falha), /recusada/);
+  assert.equal(envios.length, 4);
   assert.equal(existsSync(caminho), false);
   aceitar = true;
   await Promise.all([avisarResultado(telegram, caminho, falha), avisarResultado(telegram, caminho, falha)]);
   const estado = JSON.parse(readFileSync(caminho, 'utf8'));
   assert.deepEqual(estado, { ...falha, em: new Date(estado.em).toISOString() });
   await avisarResultado(telegram, caminho, falha);
-  assert.equal(envios.length, 3);
+  assert.equal(envios.length, 5);
   aceitar = false;
   await assert.rejects(avisarResultado(telegram, caminho, null, resumo), /recusada/);
   assert.equal(existsSync(caminho), true);
   aceitar = true;
   await Promise.all([avisarResultado(telegram, caminho, null, resumo), avisarResultado(telegram, caminho, null, resumo)]);
   assert.equal(existsSync(caminho), false);
-  assert.equal(envios.length, 6);
-  assert.equal(envios.at(-1), textoRecuperacao(resumo));
+  // A primeira confirma a recuperação; a segunda, já sem falha guardada, é um resumo comum.
+  assert.equal(envios.length, 9);
+  assert.deepEqual(envios.slice(-2), [textoRecuperacao(resumo), textoResumo(resumo)]);
 });
 
 test('erro de rede do Telegram esconde o token mesmo se o fetch incluir a URL', async t => {
@@ -184,4 +187,12 @@ test('escolhe a conta da Microsoft só quando é seguro', () => {
   assert.equal(escolherConta(contas, 'c@outra.br'), null);
   assert.equal(escolherConta([{ id: 'x', texto: '' }, { id: 'y', texto: '' }]), null);
   assert.equal(escolherConta([{ id: 'x', texto: '' }])?.id, 'x');
+});
+
+test('resumo do dia: vazio, tudo igual e com divergências', async () => {
+  const { textoDia } = await import('../lib/spe.mjs');
+  assert.match(textoDia('15/12/2026', { vazio: true }), /não trouxe aulas; a planilha continua valendo/);
+  assert.equal(textoDia('15/12/2026', { igual: true, mantidas: 11 }), '15/12/2026: tudo igual ao SPE (11 aulas). Nada foi gravado; a planilha continua valendo.');
+  assert.equal(textoDia('15/12/2026', { inseridas: 1, removidas: 2, mantidas: 9, preservadas: 0 }),
+    '15/12/2026: painel atualizado pelo SPE — 1 aula nova ou alterada, 2 removidas, 9 iguais mantidas.');
 });

@@ -63,6 +63,22 @@ export function textoFalha({ codigo, mensagem }, agora) {
 
 export const textoRecuperacao = resumo => `✅ Robô SPE voltou a funcionar\n${resumo}`;
 
+/** Resumo diário enviado ao Telegram quando a sincronização dá certo. */
+export const textoResumo = resumo => `📋 Robô SPE\n${resumo}`;
+
+/** Uma linha por dia, a partir da resposta do painel. */
+export function textoDia(data, r) {
+  if (r.vazio) return `${data}: o SPE não trouxe aulas; a planilha continua valendo.`;
+  if (r.igual) return `${data}: tudo igual ao SPE (${r.mantidas} aulas). Nada foi gravado; a planilha continua valendo.`;
+  const partes = [
+    r.inseridas && `${r.inseridas} ${r.inseridas === 1 ? 'aula nova ou alterada' : 'aulas novas ou alteradas'}`,
+    r.removidas && `${r.removidas} ${r.removidas === 1 ? 'removida' : 'removidas'}`,
+    `${r.mantidas} ${r.mantidas === 1 ? 'igual mantida' : 'iguais mantidas'}`,
+    r.preservadas && `${r.preservadas} ${r.preservadas === 1 ? 'ajuste manual preservado' : 'ajustes manuais preservados'}`,
+  ].filter(Boolean);
+  return `${data}: painel atualizado pelo SPE — ${partes.join(', ')}.`;
+}
+
 export function deveAvisar(estado, falha, agora) {
   const ultima = Date.parse(estado?.em);
   return estado?.mensagem !== falha.mensagem || !Number.isFinite(ultima) || agora - ultima >= 6 * 60 * 60_000;

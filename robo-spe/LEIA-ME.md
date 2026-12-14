@@ -48,6 +48,8 @@ Para ativar os avisos, preencha no `.env` as duas variáveis: `TELEGRAM_BOT_TOKE
 
 Os avisos automáticos valem só para a sincronização. Se ela falhar, o robô manda o motivo e o que fazer. Enquanto o motivo continuar igual, repete o aviso no máximo uma vez a cada 6 horas. Quando a sincronização voltar a funcionar depois de uma falha avisada, envia uma única mensagem com o resumo do dia.
 
+Quando dá certo, chega um resumo por dia: "tudo igual ao SPE" (nada foi gravado e a planilha continua valendo) ou quantas aulas foram atualizadas, removidas e mantidas.
+
 ## 5. Agendar
 
 O robô roda uma vez por dia, de segunda a sexta, às **06:00**. O computador precisa estar ligado nesse horário.
@@ -72,7 +74,8 @@ Para trocar a chave: gere outra (`node -e "console.log(require('crypto').randomB
 
 ## O que o robô faz no painel
 
-- Troca as aulas do dia pelas do SPE.
+- Compara as aulas do dia no painel com as do SPE e grava só o que diverge (aula nova, alterada ou que saiu). O que já está igual não é regravado, para economizar leituras e escritas no banco.
+- Se estiver tudo igual, não grava nada: a planilha continua valendo.
 - Mantém aulas editadas à mão e reservas aprovadas no painel.
 - Se o SPE vier sem nenhuma aula no dia, não apaga nada.
 - Se você subir a planilha depois, os dias que o robô já trouxe ficam como estão; os outros dias vêm da planilha.

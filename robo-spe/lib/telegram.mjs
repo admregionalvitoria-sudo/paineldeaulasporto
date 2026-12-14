@@ -1,6 +1,6 @@
 import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { setTimeout as esperar } from 'node:timers/promises';
-import { deveAvisar, textoFalha, textoRecuperacao } from './spe.mjs';
+import { deveAvisar, textoFalha, textoRecuperacao, textoResumo } from './spe.mjs';
 
 export async function enviarTelegram({ token, chatId }, texto) {
   let motivo;
@@ -51,6 +51,9 @@ async function atualizarEstado(telegram, caminho, falha, resumo) {
   } else if (estado) {
     await enviarTelegram(telegram, textoRecuperacao(resumo));
     rmSync(caminho, { force: true });
+  } else if (resumo) {
+    // Roda uma vez por dia: o resumo diz se estava tudo igual ou o que mudou.
+    await enviarTelegram(telegram, textoResumo(resumo));
   }
 }
 

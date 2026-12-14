@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Aula } from '../types';
-import { chaveConfere, hojeEmVitoria, montarAulas, planejarSubstituicaoDia, validarLote } from '../lib/speAulas.mjs';
+import { chaveConfere, hojeEmVitoria, montarAulas, planejarSincronizacaoDia, validarLote } from '../lib/speAulas.mjs';
 import { planejarImportacaoAulas } from '../utils/importacaoAulas';
 
 const CHAVE = 'k'.repeat(40);
@@ -45,17 +45,41 @@ describe('regras do SPE', () => {
     expect(resto[0]).toMatchObject({ inicio: '18:00', fim: '22:00', turno: 'Noturno', ordem: 1 });
   });
 
-  it('troca o dia preservando ajustes manuais e não recria a aula ajustada', () => {
-    const novas = montarAulas([linha(), linha({ turma: 'OUTRA' })] as any);
-    const ajuste = { id: 'ajuste', modificadoManualmente: true, sala: 'Sala trocada', chaveOriginalCsv: novas[0].chaveOriginalCsv };
-    const plano = planejarSubstituicaoDia([{ id: 'planilha', origem: 'csv' }, { id: 'antiga' }, ajuste, { id: 'reserva', origem: 'reserva', modificadoManualmente: true }], novas);
-    expect(plano.excluirIds).toEqual(['planilha', 'antiga']);
-    expect(plano.inserir.map(a => a.turma)).toEqual(['OUTRA']);
-    expect(plano.preservadas).toBe(2);
+  it('grava só o que diverge: mantém iguais, insere novas, remove sumidas e preserva ajustes', () => {
+    const [igual, nova, ajustada] = montarAulas([linha(), linha({ turma: 'NOVA' }), linha({ turma: 'AJUSTADA' })] as any);
+    // A aula da planilha está gravada como a importação grava (com outro id e origem csv).
+    const atuais = [
+      { ...igual, id: 'planilha-igual', origem: 'csv' },
+      { ...igual, id: 'sumiu', turma: 'SUMIU', origem: 'csv' },
+      { id: 'ajuste', modificadoManualmente: true, sala: 'Outra sala', chaveOriginalCsv: ajustada.chaveOriginalCsv },
+    ];
+    const plano = planejarSincronizacaoDia(atuais, [igual, nova, ajustada]);
+    expect(plano).toMatchObject({ excluirIds: ['sumiu'], mantidas: 1, preservadas: 1, igual: false });
+    expect(plano.inserir.map(a => a.turma)).toEqual(['NOVA']);
+  });
+
+  it('tudo igual ao SPE: nada a gravar', () => {
+    const novas = montarAulas([linha(), linha({ turma: 'B' })] as any);
+    const atuais = novas.map((a, i) => ({ ...a, id: 'p' + i, origem: 'csv' }));
+    expect(planejarSincronizacaoDia(atuais, novas)).toMatchObject({ excluirIds: [], inserir: [], mantidas: 2, igual: true });
+  });
+
+  it('aula antiga sem formatação não parece diferente', () => {
+    const [aula] = montarAulas([linha()] as any);
+    const antiga = { ...aula, id: 'antiga', sala: linha().sala, unidade_curricular: linha().unidade_curricular };
+    expect(antiga.sala).not.toBe(aula.sala);
+    expect(planejarSincronizacaoDia([antiga], [aula]).igual).toBe(true);
+  });
+
+  it('aula repetida no SPE só casa com uma do painel', () => {
+    const [a] = montarAulas([linha()] as any);
+    const plano = planejarSincronizacaoDia([{ ...a, id: 'um' }], [a, a]);
+    expect(plano).toMatchObject({ mantidas: 1, excluirIds: [] });
+    expect(plano.inserir).toHaveLength(1);
   });
 
   it('sem aulas do SPE, não apaga nada (a planilha continua valendo)', () => {
-    expect(planejarSubstituicaoDia([{ id: 'planilha', origem: 'csv' }], [])).toEqual({ excluirIds: [], inserir: [], preservadas: 0 });
+    expect(planejarSincronizacaoDia([{ id: 'planilha', origem: 'csv' }], [])).toMatchObject({ excluirIds: [], inserir: [], igual: true });
   });
 });
 
@@ -127,16 +151,24 @@ describe('endereço /api/spe-aulas', () => {
     expect(fs.consultas).toEqual([]);
   });
 
-  it('troca as aulas do dia num único lote, com registro e sem duplicar documentos das duas consultas', async () => {
-    const planilha = doc('planilha', { origem: 'csv' });
-    fs.docsIso = [planilha, doc('manual', { modificadoManualmente: true })];
-    fs.docsData = [planilha, doc('sem-iso', {})];
+  it('grava só a diferença num único lote, com registro, lendo o dia com uma consulta', async () => {
+    fs.docsIso = [doc('planilha', { origem: 'csv' }), doc('manual', { modificadoManualmente: true })];
     const r = res(); await handler(req(), r);
-    expect(r.json).toHaveBeenCalledWith({ ok: true, alterado: true, inseridas: 1, removidas: 2, preservadas: 1 });
-    expect(fs.ops.filter(o => o[0] === 'delete').map(o => o[1])).toEqual(['planilha', 'sem-iso']);
+    expect(r.json).toHaveBeenCalledWith({ ok: true, alterado: true, igual: false, inseridas: 1, removidas: 1, mantidas: 0, preservadas: 1 });
+    expect(fs.consultas).toEqual([['dataIso', hoje]]);
+    expect(fs.ops.filter(o => o[0] === 'delete').map(o => o[1])).toEqual(['planilha']);
     expect(fs.ops.find(o => o[1] === 'aulas')[2]).toMatchObject({ origem: 'spe', criadaEm: 'agora', turma: 'QGR-PPHP-02' });
     expect(fs.ops.find(o => o[1] === 'logs')[2]).toMatchObject({ acao: 'SINCRONIZAR_SPE', actorNome: 'Robô SPE' });
     expect(fs.commit).toHaveBeenCalledTimes(1);
+  });
+
+  it('tudo igual ao SPE: responde igual e não escreve nada', async () => {
+    const [aula] = montarAulas([linha({ data: hoje.split('-').reverse().join('/') })] as any);
+    fs.docsIso = [doc('planilha', { ...aula, origem: 'csv' })];
+    const r = res(); await handler(req(), r);
+    expect(r.json).toHaveBeenCalledWith({ ok: true, alterado: false, igual: true, inseridas: 0, removidas: 0, mantidas: 1, preservadas: 0 });
+    expect(fs.ops).toEqual([]);
+    expect(fs.commit).not.toHaveBeenCalled();
   });
 
   it('falha ao gravar responde 500 sem detalhes internos', async () => {
