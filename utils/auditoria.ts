@@ -56,6 +56,7 @@ export function nomeAcao(acao: string): string {
     SOLICITAR_AGENDAMENTO: 'Reserva solicitada', APROVAR_AGENDAMENTO: 'Reserva aprovada',
     REJEITAR_AGENDAMENTO: 'Reserva recusada', EXCLUIR_AGENDAMENTO: 'Reserva excluída',
     CRIAR_AULA: 'Aula criada', EDITAR_AULA: 'Aula editada', EXCLUIR_AULA: 'Aula excluída',
+    SINCRONIZAR_SPE: 'Aulas atualizadas pelo SPE',
   };
   const texto = acao.toLowerCase().replace(/_/g, ' ');
   return nomes[acao] || texto.charAt(0).toUpperCase() + texto.slice(1);

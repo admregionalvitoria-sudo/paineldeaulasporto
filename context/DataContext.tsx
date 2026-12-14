@@ -1111,11 +1111,12 @@ export const DataProvider: React.FC<{ children: ReactNode; janela?: JanelaAulas 
         'IMPORTAR_CSV',
         'csv',
         nomeArquivo,
-        `Planilha importada com ${futureAulasFromCsv.length} aulas. ${plano.preservadas} ajustes manuais preservados. Histórico mantido.`
+        `Planilha importada com ${futureAulasFromCsv.length} aulas. ${plano.preservadas} ajustes manuais preservados. Histórico mantido.${plano.diasSpe ? ` ${plano.diasSpe} dia(s) do SPE mantido(s).` : ''}`
       );
 
       setSyncSource(nomeArquivo);
-      avisar(`${futureAulasFromCsv.length} aulas sincronizadas! ${plano.preservadas} aulas com ajustes manuais preservadas. O histórico foi mantido.`, 'sucesso');
+      const avisoSpe = plano.diasSpe ? ` ${plano.diasSpe === 1 ? 'O dia já atualizado pelo SPE foi mantido.' : `Os ${plano.diasSpe} dias já atualizados pelo SPE foram mantidos.`}` : '';
+      avisar(`${futureAulasFromCsv.length} aulas sincronizadas! ${plano.preservadas} aulas com ajustes manuais preservadas. O histórico foi mantido.${avisoSpe}`, 'sucesso');
   };
 
   const uploadCSV = async (file: File) => {

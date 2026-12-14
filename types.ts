@@ -20,7 +20,7 @@ export interface Aula {
   modificadoManualmente?: boolean;
   chaveOriginalCsv?: string;
   conflitoImportacao?: boolean;
-  origem?: 'manual' | 'reserva' | 'csv';
+  origem?: 'manual' | 'reserva' | 'csv' | 'spe';
 }
 
 export interface Anuncio {

@@ -17,13 +17,16 @@ export function identidadeLinha(a: Linha): string {
 /** Planeja a substituição sem modificar entradas nem tocar no histórico/ajustes. */
 export function planejarImportacaoAulas(atuais: Aula[], csv: Omit<Aula, 'id'>[], hoje: string) {
   const dia = dataISO(hoje);
+  // Dias que o robô já trouxe do SPE valem mais que a planilha: ficam como estão.
+  const diasSpe = new Set(atuais.filter(a => a.origem === 'spe' && dataISO(a.data) >= dia).map(a => dataISO(a.data)));
+  const doSpe = (a: Pick<Aula, 'data'>) => diasSpe.has(dataISO(a.data));
   const ajustes = atuais.filter(a => dataISO(a.data) >= dia && a.modificadoManualmente === true);
   const ocupadas = new Set(ajustes.map(chaveAula));
   const vistas = new Set(ajustes.map(a => a.chaveOriginalCsv || identidadeLinha(a)));
   const inserir: Linha[] = [];
   for (const aula of csv) {
     const identidade = identidadeLinha(aula);
-    if (dataISO(aula.data) < dia || vistas.has(identidade)) continue;
+    if (dataISO(aula.data) < dia || doSpe(aula) || vistas.has(identidade)) continue;
     vistas.add(identidade);
     const chave = chaveAula(aula);
     inserir.push({ ...aula, origem: 'csv', modificadoManualmente: false,
@@ -31,7 +34,8 @@ export function planejarImportacaoAulas(atuais: Aula[], csv: Omit<Aula, 'id'>[],
     ocupadas.add(chave);
   }
   return {
-    excluirIds: atuais.filter(a => dataISO(a.data) >= dia && a.modificadoManualmente !== true).map(a => a.id),
+    excluirIds: atuais.filter(a => dataISO(a.data) >= dia && a.modificadoManualmente !== true && !doSpe(a)).map(a => a.id),
+    diasSpe: diasSpe.size,
     inserir,
     preservadas: ajustes.length,
     historicas: atuais.filter(a => dataISO(a.data) < dia).length,

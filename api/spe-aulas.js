@@ -1,0 +1,82 @@
+// Recebe do robô as aulas do dia tiradas do SPE e troca as aulas daquele dia no painel.
+// Protegido pela chave SPE_ROBO_CHAVE (variável de ambiente na Vercel). Sem aulas no lote, nada muda:
+// a planilha importada continua valendo.
+import admin from 'firebase-admin';
+import { ErroLote, chaveConfere, isoParaBR, montarAulas, planejarSubstituicaoDia, validarLote } from '../lib/speAulas.mjs';
+
+const firebaseAdmin = admin.default || admin;
+
+function firestore() {
+  const chave = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+  if (!chave) return null;
+  if (!firebaseAdmin.apps?.length) {
+    firebaseAdmin.initializeApp({
+      credential: firebaseAdmin.credential.cert(JSON.parse(chave)),
+      projectId: process.env.VITE_FIREBASE_PROJECT_ID || 'paineldeaulas-e34da',
+    });
+  }
+  return firebaseAdmin.firestore();
+}
+
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido.' });
+
+  const configurada = process.env.SPE_ROBO_CHAVE;
+  if (!configurada || configurada.length < 32) {
+    return res.status(503).json({ error: 'Integração com o SPE não configurada no servidor.' });
+  }
+  const cabecalho = String(req.headers?.authorization || '');
+  const recebida = cabecalho.startsWith('Bearer ') ? cabecalho.slice(7).trim() : '';
+  if (!chaveConfere(recebida, configurada)) return res.status(401).json({ error: 'Chave inválida.' });
+
+  let lote;
+  try {
+    lote = validarLote(req.body);
+  } catch (erro) {
+    if (erro instanceof ErroLote) return res.status(400).json({ error: erro.message });
+    throw erro;
+  }
+
+  const novas = montarAulas(lote.linhas);
+  if (!novas.length) {
+    return res.status(200).json({ ok: true, alterado: false, inseridas: 0, removidas: 0, preservadas: 0,
+      motivo: 'O SPE não trouxe aulas para o dia; a planilha continua valendo.' });
+  }
+
+  const db = firestore();
+  if (!db) return res.status(503).json({ error: 'Credencial do Firestore não configurada no servidor.' });
+
+  try {
+    const base = db.collection('porto').doc('dados');
+    const aulas = base.collection('aulas');
+    // Une as duas consultas para pegar também aulas antigas que ainda não têm `dataIso`.
+    const [porIso, porData] = await Promise.all([
+      aulas.where('dataIso', '==', lote.data).get(),
+      aulas.where('data', '==', isoParaBR(lote.data)).get(),
+    ]);
+    const docs = new Map([...porIso.docs, ...porData.docs].map(d => [d.id, d]));
+    const plano = planejarSubstituicaoDia([...docs.values()].map(d => ({ ...d.data(), id: d.id })), novas);
+
+    const agora = firebaseAdmin.firestore.FieldValue.serverTimestamp();
+    const lote1 = db.batch();
+    plano.excluirIds.forEach(id => lote1.delete(aulas.doc(id)));
+    plano.inserir.forEach(aula => lote1.set(aulas.doc(), { ...aula, criadaEm: agora }));
+    lote1.set(base.collection('meta').doc('sync'), {
+      spe: { data: lote.data, aulas: plano.inserir.length, em: agora },
+    }, { merge: true });
+    lote1.set(base.collection('logs').doc(), {
+      actorUid: 'robo-spe', actorEmail: '', actorNome: 'Robô SPE',
+      acao: 'SINCRONIZAR_SPE', entidadeTipo: 'spe', entidadeId: lote.data,
+      detalhes: `${plano.inserir.length} aulas do SPE para ${isoParaBR(lote.data)}. ${plano.excluirIds.length} substituídas, ${plano.preservadas} ajustes manuais preservados.`,
+      antes: null, depois: null, timestamp: agora, dataHora: new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }),
+    });
+    await lote1.commit();
+
+    return res.status(200).json({ ok: true, alterado: true, inseridas: plano.inserir.length,
+      removidas: plano.excluirIds.length, preservadas: plano.preservadas });
+  } catch (erro) {
+    console.error('Erro ao gravar aulas do SPE:', erro);
+    return res.status(500).json({ error: 'Falha ao gravar as aulas.' });
+  }
+}

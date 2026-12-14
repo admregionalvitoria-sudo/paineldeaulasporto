@@ -22,6 +22,10 @@ export default defineConfig(({ mode }) => {
         alias: {
           '@': path.resolve(__dirname, '.'),
         }
+      },
+      // O robô (robo-spe/) é um projeto à parte, com testes próprios em node:test.
+      test: {
+        exclude: ['**/node_modules/**', 'robo-spe/**'],
       }
     };
 });

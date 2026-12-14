@@ -1,0 +1,5 @@
+.env
+perfil/
+node_modules/
+robo.log
+robo.log.1

@@ -25,3 +25,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Pacotes gerados para instalar fora do projeto (contêm chave)
+entregas/

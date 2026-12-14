@@ -1,0 +1,18 @@
+{
+  "name": "robo-spe",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Busca as aulas do dia no SPE e envia ao Painel de Aulas",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "login": "node robo.mjs --login",
+    "testar": "node robo.mjs --testar",
+    "sincronizar": "node robo.mjs",
+    "instalar-navegador": "playwright install chromium",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "playwright": "^1.50.0"
+  }
+}
