@@ -21,3 +21,9 @@ Registre só o que foi executado de verdade: comando, resultado e data. Nunca ma
 | 2026-12-14 | robo.bat como o agendador | `cmd /c robo.bat` | saída 0; segunda execução substitui as mesmas 11 aulas (sem duplicar) |
 | 2026-12-14 | Agendamento seg–sex 06:00 (tarefa de teste, apagada depois) | `schtasks /Create … /D MON,TUE,WED,THU,FRI /ST 06:00 /IT` | criada; próxima execução 15/12/2026 06:00; caminho com espaços ok |
 | 2026-12-14 | Não verificado | instalar.bat completo num servidor limpo | depende do servidor do usuário |
+| 2026-12-14 | Sincronização só do que diverge, em produção | `node robo.mjs` | "tudo igual ao SPE (11 aulas)", nenhuma escrita; resumo "tudo igual" recebido no Telegram |
+| 2026-12-14 | Regra de divergência | `npx vitest run` | 338 testes: iguais mantidas, novas inseridas, sumidas removidas, ajuste manual preservado, aula antiga sem formatação não parece diferente, tudo igual sem escrita |
+| 2026-12-14 | Firebase Admin em usuarios/agendamento-planilha (Codex, revisado) | `npx vitest run` + `npm run lint` | 338 testes, lint ok; regressão falha com o import antigo |
+| 2026-12-14 | /api/usuarios em produção | `curl /api/usuarios` | antes: 500 FUNCTION_INVOCATION_FAILED; com firebase-admin/auth carregado sob demanda: 401 JSON |
+| 2026-12-14 | Não verificado | criar/ativar/excluir usuário em produção | precisa de login de administrador no painel |
+| 2026-12-14 | Erro meu, corrigido | commit cbb7d37 | enviado com 2 testes falhando (troca de import não aplicada por CRLF); revertido em f75d9ee e refeito em aeeb939 |
